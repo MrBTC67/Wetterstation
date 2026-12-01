@@ -2626,7 +2626,7 @@ function setPressureForecast(change3h) {
 }
 
 // Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Vorläufig pauschal, bis kalibriert.
-const LICHT_SONNE_ROH = 4000;
+const LICHT_SONNE_ROH = 7000;
 const LICHT_BEWOELKT_FARBE = '#9ca3af';
 
 const SOLAR_DAY_MS = 86400000;
@@ -2702,13 +2702,13 @@ const EXTRA_CHARTS = [
       format: formatRaw, plugin: solarBandPlugin,
       card: last => last
           ? setExtraCard('light', formatRaw(last.value), `${last.stage === 'nacht' ? 'Nachtstufe' : 'Tagstufe'} · ${timeOfDay(last.date)}`,
-              last.stage === 'nacht' ? '#60a5fa' : (last.value > LICHT_SONNE_ROH ? '#facc15' : LICHT_BEWOELKT_FARBE))
+              last.stage === 'nacht' ? '#60a5fa' : (last.value >= LICHT_SONNE_ROH ? '#facc15' : LICHT_BEWOELKT_FARBE))
           : setExtraCard('light', '--', 'noch keine Werte'),
       latest: e => `${formatRaw(e.value)} (${e.stage === 'nacht' ? 'Nacht' : 'Tag'})`,
       // Eine Tagesreihe: Die Linie läuft durch und wechselt an der Sonnenschwelle die Farbe (grau/gelb).
       series: [{ label: 'Tag', color: '#facc15', axis: 'y', match: e => e.stage !== 'nacht', width: 2,
-                 scale: [{ t: LICHT_SONNE_ROH, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH + 1, color: '#facc15' }],
-                 labelFor: v => v > LICHT_SONNE_ROH ? 'Tag (Sonne)' : 'Tag (bewölkt)' },
+                 scale: [{ t: LICHT_SONNE_ROH - 1, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH, color: '#facc15' }],
+                 labelFor: v => v >= LICHT_SONNE_ROH ? 'Tag (Sonne)' : 'Tag (bewölkt)' },
                { label: 'Nachtstufe', color: '#60a5fa', axis: 'y1', match: e => e.stage === 'nacht' }],
       legend: [{ text: 'Tag (Sonne)', color: '#facc15', set: 0 }, { text: 'Tag (bewölkt)', color: LICHT_BEWOELKT_FARBE, set: 0 },
                { text: 'Nachtstufe', color: '#60a5fa', set: 1 }],
