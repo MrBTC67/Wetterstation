@@ -312,6 +312,10 @@
             color: var(--text-main); margin: 0;
         }
         .section-header h2 .unit { font-size: var(--fs-note); }
+        /* LiPo-Symbol und Kapazität bleiben zusammen; am Handy rutschen beide in die zweite Zeile. */
+        .section-header h2.akku-titel { flex-wrap: wrap; }
+        .lipo { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; margin-left: 4px; }
+        .lipo-icon { width: 78px; height: 48px; flex: none; }
         /* Sensorname klein hinter der Überschrift. */
         .sensor { font-size: var(--fs-note); font-weight: 400; color: var(--text-muted); white-space: nowrap; }
         .sensor-note { font-size: 10px; margin: 0 10px; }
@@ -696,12 +700,12 @@
     </div>
 
     <div class="panel">
-        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #facc15;"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Helligkeit <span class="sensor">TSL2591</span> <span id="light-now" class="unit"></span></h2><select id="lightPeriod" aria-label="Zeitraum Helligkeit" onchange="fetchData()"></select></div>
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #facc15;"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Helligkeit <span class="sensor">TSL2591</span></h2><select id="lightPeriod" aria-label="Zeitraum Helligkeit" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="lightChart"></canvas></div>
     </div>
 
     <div class="panel">
-        <div class="section-header"><h2><svg id="battery-chart-icon" class="section-icon" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><rect id="battery-chart-fill" x="4.5" y="9.5" width="0" height="5" rx="1" fill="currentColor" stroke="none"/></svg>Akku<span id="battery-now" class="unit"></span></h2><select id="batteryPeriod" aria-label="Zeitraum Akku" onchange="fetchData()"></select></div>
+        <div class="section-header"><h2 class="akku-titel"><svg id="battery-chart-icon" class="section-icon" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><rect id="battery-chart-fill" x="4.5" y="9.5" width="0" height="5" rx="1" fill="currentColor" stroke="none"/></svg>Akku<span id="battery-now" class="unit"></span><span class="lipo"><svg class="lipo-icon" viewBox="0 0 100 62" role="img" aria-label="LiPo-Akku"><title>LiPo-Akku</title><rect x="22" y="3" width="77" height="51" rx="4" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1"/><rect x="23" y="47" width="74" height="5" rx="2" fill="#cbd0d7"/><rect x="19" y="4" width="17" height="49" fill="#facc15"/><rect x="8" y="6" width="13" height="45" rx="1.5" fill="#b7791f"/><g fill="#1f2937"><rect x="11" y="11" width="7" height="6"/><rect x="11" y="27" width="7" height="10"/></g><g fill="#fde68a"><rect x="10" y="20" width="4" height="4"/><rect x="15" y="20" width="4" height="4"/><rect x="11" y="41" width="7" height="4"/></g><path d="M12 49C4 49 2 54 4 61" fill="none" stroke="#ef4444" stroke-width="3.5" stroke-linecap="round"/><path d="M17 50C13 56 17 60 28 59" fill="none" stroke="#6b7280" stroke-width="3.5" stroke-linecap="round"/><g fill="#111827" font-family="Arial, sans-serif" font-weight="700" font-size="14"><text x="43" y="25">- 3.7V</text><text x="43" y="42">+ LiPo</text></g></svg><span class="unit">7.000&nbsp;mAh</span></span></h2><select id="batteryPeriod" aria-label="Zeitraum Akku" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="batteryChart"></canvas></div>
         <div class="rate-row akku-row">
             <div class="rate-badge"><span class="rate-badge-label">Ladestand (Näherung)</span><span id="akku-prozent" class="month-stat-val">--</span></div>
@@ -2625,7 +2629,7 @@ function setPressureForecast(change3h) {
     badge.dataset.icon = icon;
 }
 
-// Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Vorläufig pauschal, bis kalibriert.
+// Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Kalibriert am 01.12.2026.
 const LICHT_SONNE_ROH = 7000;
 const LICHT_BEWOELKT_FARBE = '#9ca3af';
 
@@ -2676,21 +2680,43 @@ const solarBandPlugin = {
         ctx.font = '13px "Segoe UI Symbol", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        // Gleiche Phasen über die Tagesgrenze (0 Uhr UTC) zusammenfassen: eine Nacht, ein Mond.
+        const phases = [];
         for (let day = Math.floor(x.min / SOLAR_DAY_MS) * SOLAR_DAY_MS; day < x.max; day += SOLAR_DAY_MS) {
-            for (const { start, end, style } of solarPhasesForDay(day)) {
-                const from = Math.max(start, x.min);
-                const to = Math.min(end, x.max);
-                if (to <= from) continue;
-                const left = x.getPixelForValue(from);
-                const width = x.getPixelForValue(to) - left;
-                ctx.fillStyle = style.background;
-                ctx.fillRect(left, top, width, bottom - top);
-                ctx.fillStyle = style.band;
-                ctx.fillRect(left, top, width, bandHeight);
-                if (style.symbol && width >= 24) {
-                    ctx.fillStyle = style.ink;
-                    ctx.fillText(style.symbol, left + width / 2, top + bandHeight / 2 + 1);
-                }
+            for (const phase of solarPhasesForDay(day)) {
+                const previous = phases[phases.length - 1];
+                if (previous && previous.style === phase.style) previous.end = phase.end;
+                else phases.push(phase);
+            }
+        }
+        for (const { start, end, style } of phases) {
+            const from = Math.max(start, x.min);
+            const to = Math.min(end, x.max);
+            if (to <= from) continue;
+            const left = x.getPixelForValue(from);
+            const width = x.getPixelForValue(to) - left;
+            ctx.fillStyle = style.background;
+            ctx.fillRect(left, top, width, bottom - top);
+            ctx.fillStyle = style.band;
+            ctx.fillRect(left, top, width, bandHeight);
+            if (style.symbol && width >= 24) {
+                ctx.fillStyle = style.ink;
+                ctx.fillText(style.symbol, left + width / 2, top + bandHeight / 2 + 1);
+            }
+        }
+        // Sonnenauf- und -untergang (Ortszeit) unter das Band schreiben, nur wenn der Tag breit genug für beide ist.
+        ctx.font = '11px "Segoe UI", sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0d131c';
+        ctx.fillStyle = '#e8c889';
+        for (const { start, end, style } of phases) {
+            if (style !== SOLAR_PHASES.day || x.getPixelForValue(end) - x.getPixelForValue(start) < 65) continue;
+            for (const [time, arrow] of [[start, '▲ '], [end, '▼ ']]) {
+                if (time < x.min || time > x.max) continue;
+                const label = arrow + new Date(time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+                const center = Math.min(chartArea.right - 20, Math.max(chartArea.left + 20, x.getPixelForValue(time)));
+                ctx.strokeText(label, center, top + bandHeight + 9);
+                ctx.fillText(label, center, top + bandHeight + 9);
             }
         }
         ctx.restore();
@@ -2698,20 +2724,19 @@ const solarBandPlugin = {
 };
 
 const EXTRA_CHARTS = [
-    { channel: 'light', chart: 'lightChart', select: 'lightPeriod', now: 'light-now', label: 'Helligkeit',
+    { channel: 'light', chart: 'lightChart', select: 'lightPeriod', label: 'Helligkeit',
       format: formatRaw, plugin: solarBandPlugin,
       card: last => last
           ? setExtraCard('light', formatRaw(last.value), `${last.stage === 'nacht' ? 'Nachtstufe' : 'Tagstufe'} · ${timeOfDay(last.date)}`,
               last.stage === 'nacht' ? '#60a5fa' : (last.value >= LICHT_SONNE_ROH ? '#facc15' : LICHT_BEWOELKT_FARBE))
           : setExtraCard('light', '--', 'noch keine Werte'),
-      latest: e => `${formatRaw(e.value)} (${e.stage === 'nacht' ? 'Nacht' : 'Tag'})`,
       // Eine Tagesreihe: Die Linie läuft durch und wechselt an der Sonnenschwelle die Farbe (grau/gelb).
       series: [{ label: 'Tag', color: '#facc15', axis: 'y', match: e => e.stage !== 'nacht', width: 2,
                  scale: [{ t: LICHT_SONNE_ROH - 1, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH, color: '#facc15' }],
                  labelFor: v => v >= LICHT_SONNE_ROH ? 'Tag (Sonne)' : 'Tag (bewölkt)' },
                { label: 'Nachtstufe', color: '#60a5fa', axis: 'y1', match: e => e.stage === 'nacht' }],
       legend: [{ text: 'Tag (Sonne)', color: '#facc15', set: 0 }, { text: 'Tag (bewölkt)', color: LICHT_BEWOELKT_FARBE, set: 0 },
-               { text: 'Nachtstufe', color: '#60a5fa', set: 1 }],
+               { text: 'Nachtstufe', color: '#60a5fa', set: 1, nurMitWerten: true }],
       scales: used => ({ y: rawAxis('Tag', '#facc15', 'left', used[0] || !used[1]),
                          y1: rawAxis('Nacht', '#60a5fa', used[0] ? 'right' : 'left', used[1]) }) },
     { channel: 'battery', chart: 'batteryChart', select: 'batteryPeriod', now: 'battery-now', label: 'Akku',
@@ -2736,7 +2761,7 @@ async function loadExtras(now, sources) {
         const last = all[all.length - 1];
         cfg.card(last);
         cfg.stats?.(all, period);
-        document.getElementById(cfg.now).textContent = last ? (cfg.latest ? cfg.latest(last) : cfg.format(last.value)) : 'noch keine Werte';
+        if (cfg.now) document.getElementById(cfg.now).textContent = last ? cfg.format(last.value) : 'noch keine Werte';
         renderExtraChart(cfg, all.filter(e => e.date >= period.start && e.date <= period.end), period);
     }));
 }
@@ -2764,7 +2789,7 @@ function renderExtraChart(cfg, entries, period) {
             responsive: true, maintainAspectRatio: false, animation: false,
             interaction: { mode: 'nearest', axis: 'x', intersect: false },
             plugins: { legend: { display: cfg.series.length > 1, labels: { color: CHART_TEXT_COLOR,
-                    ...(cfg.legend && { generateLabels: chart => cfg.legend.map(item => ({ text: item.text, fillStyle: item.color,
+                    ...(cfg.legend && { generateLabels: chart => cfg.legend.filter(item => !item.nurMitWerten || lists[item.set].length).map(item => ({ text: item.text, fillStyle: item.color,
                         strokeStyle: item.color, fontColor: CHART_TEXT_COLOR, datasetIndex: item.set, hidden: !chart.isDatasetVisible(item.set) })) }) } },
                 tooltip: { callbacks: { title: exactTimeTitle,
                     label: c => `${cfg.series[c.datasetIndex].labelFor?.(c.parsed.y) || c.dataset.label}: ${cfg.format(c.parsed.y)}`,
