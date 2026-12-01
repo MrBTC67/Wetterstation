@@ -210,7 +210,7 @@
         /* Symbol und Überschrift nebeneinander, alle übrigen Inhalte darunter. */
         .card > .card-icon { grid-column: 1; grid-row: 1; width: 20px; height: 20px; margin: 0; align-self: center; stroke: currentColor; opacity: 0.85; flex: none; }
         .card > h3 { grid-column: 2; grid-row: 1; }
-        .card > :not(.card-icon):not(h3):not(#frost-alarm) { grid-column: 1 / -1; }
+        .card > :not(:where(.card-icon, h3, #frost-alarm, .temperature-range)) { grid-column: 1 / -1; }
 
         .card.temp {
             --accent-color: var(--color-temp);
@@ -219,22 +219,6 @@
             --card-top-start: #4fd1c5;
             --card-top-mid: #14b8a6;
             --card-top-end: #7dd3fc;
-        }
-        .card.min {
-            --accent-color: var(--color-min);
-            --card-tint: rgba(100, 181, 246, 0.24);
-            --card-border: rgba(100, 181, 246, 0.50);
-            --card-top-start: #93c5fd;
-            --card-top-mid: #60a5fa;
-            --card-top-end: #bfdbfe;
-        }
-        .card.max {
-            --accent-color: var(--color-max);
-            --card-tint: rgba(239, 83, 80, 0.24);
-            --card-border: rgba(239, 83, 80, 0.50);
-            --card-top-start: #fda4af;
-            --card-top-mid: #ef4444;
-            --card-top-end: #fecaca;
         }
         .card.pres {
             --accent-color: var(--color-pres);
@@ -475,8 +459,6 @@
         }
         /* Die Farbvariablen der einzelnen Karten haben Vorrang vor dem Grundton. */
         .card.temp { --card-tint: rgba(38, 166, 154, 0.24); }
-        .card.min { --card-tint: rgba(100, 181, 246, 0.24); }
-        .card.max { --card-tint: rgba(239, 83, 80, 0.24); }
         .card.pres { --card-tint: rgba(149, 117, 205, 0.24); }
         .card.hum { --card-tint: rgba(45, 212, 191, 0.22); }
         .card.rain { --card-tint: rgba(77, 208, 225, 0.24); }
@@ -525,6 +507,40 @@
         .to-top:hover, .to-top:focus-visible { background: #7dd3fc; }
         .to-top svg { width: 30px; height: 30px; }
         @media (max-width: 599px) { .to-top { width: 50px; height: 50px; } .to-top svg { width: 26px; height: 26px; } }
+        .card.temp { grid-column: 1 / -1; }
+        .card.temp > .temperature-range { grid-column: 1 / -1; margin-top: 8px; min-width: 0; }
+        .temperature-range .minmax-period { margin-top: 0; }
+        .temperature-track {
+            position: relative; height: 8px; margin: 11px 6px 8px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #93c5fd, #5eead4 50%, #fbbf24);
+        }
+        .temperature-track:has([hidden]) { background: #334155; }
+        .temperature-marker {
+            position: absolute; left: var(--temperature-position, 50%); top: 50%;
+            width: 14px; height: 14px; transform: translate(-50%, -50%);
+            border: 2px solid #fff; border-radius: 50%; background: #10232c;
+            box-shadow: 0 0 8px #fff8;
+        }
+        .temperature-endpoints { display: flex; justify-content: space-between; gap: 12px; }
+        .temperature-endpoints strong { font-variant-numeric: tabular-nums; color: #bfdbfe; }
+        .temperature-endpoints > :last-child { text-align: right; }
+        .temperature-endpoints > :last-child strong { color: #fde68a; }
+        .temperature-endpoints .period-note { margin-top: 2px; min-height: 1em; }
+        @media (min-width: 600px) {
+            .card.temp { grid-template-columns: auto minmax(130px, 1fr) minmax(0, 3fr); }
+            .card.temp > #temp-display { grid-column: 1 / 3; grid-row: 2; }
+            .card.temp > .dew-secondary { grid-column: 1 / 3; grid-row: 3; }
+            .card.temp > .temperature-range {
+                grid-column: 3; grid-row: 2 / 4; align-self: center;
+                margin: 0 6px 0 12px;
+            }
+        }
+        @media (max-width: 599px) {
+            .card.temp { grid-template-columns: auto minmax(0, 1fr); }
+            .card.temp > .card-icon { grid-column: 1; grid-row: 1; }
+            .card.temp > h3 { grid-column: 2; grid-row: 1; }
+        }
     </style>
 </head>
 <body>
@@ -546,6 +562,7 @@
                     <b>INFO & DATEN-ERKLÄRUNG</b>
                     <strong>Taupunkt:</strong> Temperatur, bei der Luftfeuchtigkeit kondensiert.<br>
                     <strong>Luftdruck:</strong> Auf Meereshöhe umgerechnet. Normalwert ca. 1013 hPa.<br>
+                    <strong>Helligkeit:</strong> Das Band zeigt Tag (Gold), bürgerliche Dämmerung (Violett) und Nacht (Blau) nach berechnetem Sonnenstand für Kirchheide. Sichtbar bis 7 Tage.<br>
                     <strong>Niederschlag:</strong> In Deutschland ca. 800 l/m² pro Jahr (1 l/m² = 1 mm).<br>
                     <strong>Diagramme:</strong> Auf eine Karte tippen, um zu ihrem Diagramm zu springen.
                 </div>
@@ -562,20 +579,14 @@
             <h3>Temperatur</h3>
             <div id="temp-display" class="val-display"><span id="curr-temp">--</span><span class="unit">°C</span><span id="temp-trend" class="trend-arrow">→</span></div>
             <div class="dew-secondary"><span class="dew-secondary-label">Taupunkt</span><strong id="curr-temp-dew">--</strong><span class="unit dew-unit">°C</span></div>
-        </div>
-        <div class="card min">
-            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--color-min)"><path d="M12 9V3m0 0L9 6m3-3 3 3m-3 15v-6m0 0-3 3m3-3 3 3"></path><path d="M14 14.54V4a2 2 0 0 0-4 0v10.54a4 4 0 1 0 4 0Z"></path></svg>
-            <h3>Min-Temp</h3>
-            <div class="val-display accent-text" style="color: var(--color-min) !important;"><span id="min-temp-val">--</span><span class="unit">°C</span></div>
-            <div class="period-note minmax-period">Zeitraum: --</div>
-            <div class="period-note min-temp-time" id="min-temp-time"></div>
-        </div>
-        <div class="card max">
-            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--color-max)"><path d="M12 3v6m0 0L9 6m3 3 3-3m-3 9v6m0 0-3-3m3 3 3-3"></path><path d="M14 14.54V4a2 2 0 0 0-4 0v10.54a4 4 0 1 0 4 0Z"></path></svg>
-            <h3>Max-Temp</h3>
-            <div class="val-display accent-text" style="color: var(--color-max) !important;"><span id="max-temp-val">--</span><span class="unit">°C</span></div>
-            <div class="period-note minmax-period">Zeitraum: --</div>
-            <div class="period-note max-temp-time" id="max-temp-time"></div>
+            <div class="temperature-range">
+                <div class="period-note minmax-period">Zeitraum: --</div>
+                <div class="temperature-track" aria-hidden="true"><span id="temperature-marker" class="temperature-marker" hidden></span></div>
+                <div class="temperature-endpoints">
+                    <div><strong>Min. <span id="min-temp-val">--</span> °C</strong><div class="period-note" id="min-temp-time"></div></div>
+                    <div><strong>Max. <span id="max-temp-val">--</span> °C</strong><div class="period-note" id="max-temp-time"></div></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -1466,6 +1477,8 @@ async function fetchData() {
     const now = new Date();
     const currentMonthName = monthNames[now.getMonth()];
 
+    const temperatureMarker = document.getElementById('temperature-marker');
+    temperatureMarker.hidden = !entriesT.length;
     if (entriesT.length > 0) {
         let lastT = entriesT[entriesT.length-1].value;
         setValueWithFlash('curr-temp', lastT.toFixed(1));
@@ -1481,11 +1494,15 @@ async function fetchData() {
         const maxTempEntry = entriesT.reduce((max, e) => (e.value > max.value ? e : max), entriesT[0]);
         setValueWithFlash('max-temp-val', maxTempEntry.value.toFixed(1));
         document.getElementById('max-temp-time').textContent = `um ${maxTempEntry.date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
+        const spread = maxTempEntry.value - minTempEntry.value;
+        const position = spread > 0 ? (lastT - minTempEntry.value) * 100 / spread : 50;
+        temperatureMarker.style.setProperty('--temperature-position', `${position}%`);
         document.getElementById('frost-alarm').style.display = lastT <= 3 ? 'flex' : 'none';
         document.getElementById('frost-banner').style.display = lastT <= 3 ? 'block' : 'none';
         document.getElementById('frost-banner-temp').innerText = lastT.toFixed(1);
     } else {
-        ['curr-temp', 'min-temp-val', 'max-temp-val', 'min-temp-time', 'max-temp-time', 'curr-temp-dew'].forEach(id => setValueWithFlash(id, '--'));
+        ['curr-temp', 'min-temp-val', 'max-temp-val', 'curr-temp-dew'].forEach(id => setValueWithFlash(id, '--'));
+        for (const id of ['min-temp-time', 'max-temp-time']) document.getElementById(id).textContent = '';
         document.getElementById('frost-alarm').style.display = 'none';
         document.getElementById('frost-banner').style.display = 'none';
     }
@@ -2611,9 +2628,78 @@ function setPressureForecast(change3h) {
 // Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Vorläufig pauschal, bis kalibriert.
 const LICHT_SONNE_ROH = 4000;
 const LICHT_BEWOELKT_FARBE = '#9ca3af';
+
+const SOLAR_DAY_MS = 86400000;
+const SOLAR_RAD = Math.PI / 180;
+const KIRCHHEIDE_LATITUDE = 52.08 * SOLAR_RAD;
+const KIRCHHEIDE_LONGITUDE = 8.87;
+const SOLAR_PHASES = {
+    night: { band: '#284878', background: '#14274c45', symbol: '☾', ink: '#dbeafe' },
+    twilight: { band: '#8b5ab8', background: '#8b5ab821' },
+    day: { band: '#c3943b', background: '#c3943b1a', symbol: '☀', ink: '#16110a' }
+};
+
+function solarPhasesForDay(utcMidnight) {
+    // NOAA, General Solar Position Calculations. Die Ortsmitte dient als Referenz.
+    const year = new Date(utcMidnight).getUTCFullYear();
+    const yearStart = Date.UTC(year, 0, 1);
+    const yearLength = (Date.UTC(year + 1, 0, 1) - yearStart) / SOLAR_DAY_MS;
+    const angle = 2 * Math.PI * ((utcMidnight - yearStart) / SOLAR_DAY_MS) / yearLength;
+    const equationOfTime = 229.18 * (0.000075 + 0.001868 * Math.cos(angle) - 0.032077 * Math.sin(angle)
+        - 0.014615 * Math.cos(2 * angle) - 0.040849 * Math.sin(2 * angle));
+    const declination = 0.006918 - 0.399912 * Math.cos(angle) + 0.070257 * Math.sin(angle)
+        - 0.006758 * Math.cos(2 * angle) + 0.000907 * Math.sin(2 * angle)
+        - 0.002697 * Math.cos(3 * angle) + 0.00148 * Math.sin(3 * angle);
+    const noon = 720 - 4 * KIRCHHEIDE_LONGITUDE - equationOfTime;
+    const minutesFromNoon = altitude => 4 / SOLAR_RAD * Math.acos(
+        (Math.sin(altitude * SOLAR_RAD) - Math.sin(KIRCHHEIDE_LATITUDE) * Math.sin(declination))
+        / (Math.cos(KIRCHHEIDE_LATITUDE) * Math.cos(declination))
+    );
+    const horizon = minutesFromNoon(-0.833);
+    const twilight = minutesFromNoon(-6);
+    const edges = [0, noon - twilight, noon - horizon, noon + horizon, noon + twilight, 1440];
+    return ['night', 'twilight', 'day', 'twilight', 'night'].map((phase, i) => ({
+        start: utcMidnight + edges[i] * 60000,
+        end: utcMidnight + edges[i + 1] * 60000,
+        style: SOLAR_PHASES[phase]
+    }));
+}
+
+const solarBandPlugin = {
+    id: 'solarBand',
+    beforeDatasetsDraw({ ctx, chartArea, scales: { x } }) {
+        if (!chartArea || !Number.isFinite(x.min) || !Number.isFinite(x.max)
+            || x.min === x.max || x.max - x.min > 7 * SOLAR_DAY_MS) return;
+        const { top, bottom } = chartArea;
+        const bandHeight = 16;
+        ctx.save();
+        ctx.font = '13px "Segoe UI Symbol", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let day = Math.floor(x.min / SOLAR_DAY_MS) * SOLAR_DAY_MS; day < x.max; day += SOLAR_DAY_MS) {
+            for (const { start, end, style } of solarPhasesForDay(day)) {
+                const from = Math.max(start, x.min);
+                const to = Math.min(end, x.max);
+                if (to <= from) continue;
+                const left = x.getPixelForValue(from);
+                const width = x.getPixelForValue(to) - left;
+                ctx.fillStyle = style.background;
+                ctx.fillRect(left, top, width, bottom - top);
+                ctx.fillStyle = style.band;
+                ctx.fillRect(left, top, width, bandHeight);
+                if (style.symbol && width >= 24) {
+                    ctx.fillStyle = style.ink;
+                    ctx.fillText(style.symbol, left + width / 2, top + bandHeight / 2 + 1);
+                }
+            }
+        }
+        ctx.restore();
+    }
+};
+
 const EXTRA_CHARTS = [
     { channel: 'light', chart: 'lightChart', select: 'lightPeriod', now: 'light-now', label: 'Helligkeit',
-      format: formatRaw,
+      format: formatRaw, plugin: solarBandPlugin,
       card: last => last
           ? setExtraCard('light', formatRaw(last.value), `${last.stage === 'nacht' ? 'Nachtstufe' : 'Tagstufe'} · ${timeOfDay(last.date)}`,
               last.stage === 'nacht' ? '#60a5fa' : (last.value > LICHT_SONNE_ROH ? '#facc15' : LICHT_BEWOELKT_FARBE))
@@ -2687,7 +2773,7 @@ function renderExtraChart(cfg, entries, period) {
                         return { borderColor: color, backgroundColor: color }; } } } },
             scales: { ...scales, x: timeAxis(all, period) }
         },
-        plugins: [crosshairPlugin]
+        plugins: cfg.plugin ? [cfg.plugin, crosshairPlugin] : [crosshairPlugin]
     });
 }
 
@@ -2767,7 +2853,7 @@ function mirrorCursor(source, elements) {
 
 // Klick (oder Enter) auf eine Kopfkarte springt zum zugehörigen Diagramm.
 function linkCardsToCharts() {
-    const targets = [['.card.temp', 'mainChart'], ['.card.min', 'mainChart'], ['.card.max', 'mainChart'],
+    const targets = [['.card.temp', 'mainChart'],
         ['.card.hum', 'humidityChart'], ['.card.rain', 'rainChart'], ['.card.pres', 'pressureChart'],
         ['.card.light', 'lightChart'], ['#battery-badge', 'batteryChart']];
     for (const [selector, chartId] of targets) {
@@ -2778,7 +2864,8 @@ function linkCardsToCharts() {
         card.style.cursor = 'pointer';
         card.tabIndex = 0;
         card.setAttribute('role', 'button');
-        card.title = 'Zum Diagramm springen';
+        if (selector === '.card.temp') card.setAttribute('aria-description', 'Zum Temperaturdiagramm springen');
+        else card.title = 'Zum Diagramm springen';
         card.addEventListener('click', jump);
         card.addEventListener('keydown', event => {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); jump(); }
