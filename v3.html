@@ -1,0 +1,2629 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wetterstation Kirchheide - Slate Mode</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
+    <style>
+        :root {
+            /* Messwertfarben: werden von der Seite selbst genutzt (Skalen, Statusfarben, Akzente). */
+            --color-dry: #4dd0e1;
+            --color-light: #4dd0e1;
+            --color-mod: #fbc02d;
+            --color-heavy: #f57c00;
+            --color-extreme: #d32f2f;
+            --color-temp: #26a69a;
+            --color-min: #64b5f6;
+            --color-max: #ef5350;
+            --color-forecast: #ffcc80;
+            --color-dew: #dce775;
+            --color-pres: #9575cd;
+            --color-bright: #ffd54f;
+            --color-tsl: #81c784;
+            --color-update: #81c784;
+            --color-frost: #38bdf8;
+            --color-ice: #0ea5e9;
+            /* Oberfläche: dunkel und ruhig, wie im Mockup. */
+            --bg-body: #0b1117;
+            --bg-container: #0b1117;
+            --bg-surface: #121b24;
+            --bg-surface-2: #0f1720;
+            --bg-card: #121b24;
+            --text-main: #e6edf3;
+            --text-muted: #8a9aab;
+            --border-color: #1f2d3a;
+            --border-hover: #2c4153;
+            --card-shadow: none;
+            /* Nur drei Schriftgrößen in den Karten: Messwert, Überschrift, Zusatzzeile. */
+            --fs-value: 2.5rem;
+            --fs-label: 13px;
+            --fs-note: 12px;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg-body);
+            color: var(--text-main);
+            text-align: left;
+            line-height: 1.45;
+            padding: 12px;
+            margin: 0;
+        }
+
+        .container {
+            max-width: 1080px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        /* Kopfzeile: links Titel und Höhe, rechts Stand, Akku und Info. Am Handy bricht sie in zwei Zeilen um. */
+        .header-box {
+            display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+            position: relative; margin: 0 0 14px 0;
+        }
+        .header-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+        .header-info { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
+
+        .main-title {
+            font-size: 1.25em;
+            font-weight: 700;
+            color: var(--text-main);
+            margin: 0;
+            letter-spacing: 0;
+        }
+
+        .altitude { font-size: var(--fs-note); color: var(--text-muted); font-weight: 400; }
+
+        .info-wrapper { position: relative; cursor: help; }
+        .info-icon {
+            width: 22px; height: 22px; border-radius: 50%;
+            background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 0.7em; font-weight: bold; color: var(--color-temp);
+        }
+
+        .info-tooltip {
+            visibility: hidden; width: 280px;
+            background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(15px);
+            border: 1px solid rgba(255,255,255,0.1); border-radius: 15px;
+            padding: 15px; position: absolute; z-index: 100; top: 35px;
+            right: 0; text-align: left;
+            font-size: 0.75em; line-height: 1.5; box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+            color: var(--text-main);
+        }
+        .info-wrapper:hover .info-tooltip, .info-wrapper:focus-within .info-tooltip { visibility: visible; }
+        .info-tooltip b { color: var(--color-temp); display: block; margin-bottom: 5px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 3px; }
+
+        .data-status {
+            display: inline-block;
+            font-size: var(--fs-note);
+            padding: 3px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            background: transparent;
+            min-height: 14px;
+        }
+        .frost-banner {
+            display: none;
+            margin: 0 0 18px 0;
+            max-width: 420px;
+            padding: 8px 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(56, 189, 248, 0.5);
+            background: rgba(56, 189, 248, 0.12);
+            color: var(--color-frost);
+            font-size: 0.9em;
+            font-weight: 800;
+        }
+        .data-status.loading {
+            color: var(--color-forecast);
+            border-color: rgba(255, 204, 128, 0.45);
+            background: rgba(255, 204, 128, 0.1);
+        }
+        .data-status.ok {
+            color: var(--color-update);
+            border-color: rgba(129, 199, 132, 0.45);
+            background: rgba(129, 199, 132, 0.1);
+        }
+        .data-status.error {
+            color: var(--color-max);
+            border-color: rgba(239, 83, 80, 0.45);
+            background: rgba(239, 83, 80, 0.1);
+        }
+
+        select {
+            background: var(--bg-surface-2); color: var(--text-main); border: 1px solid var(--border-color);
+            padding: 6px 10px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 13px; outline: none;
+            transition: border-color 0.3s;
+        }
+        select:hover, select:focus-visible { border-color: var(--color-temp); }
+        /* Die Auswahlliste im dunklen Design: Hintergrund und Schrift fest setzen, sonst zeichnet der Browser sie hell. */
+        select option, select optgroup {
+            background-color: #0f1720;
+            color: #e6edf3;
+        }
+        select option:checked, select option:hover {
+            background-color: #1e3a4a;
+            color: #ffffff;
+        }
+        select option:disabled { color: #5b6b7b; }
+        select { color-scheme: dark; }
+        select:disabled { opacity: 0.6; cursor: default; }
+
+        .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+
+        .card {
+            position: relative;
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            column-gap: 10px;
+            align-content: start;
+            padding: 16px 18px;
+            min-height: 140px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 18px;
+            overflow: hidden;
+            text-align: left;
+            transition: transform 0.15s ease, border-color 0.2s ease;
+        }
+        .card::before { display: none; }
+        .card:hover {
+            transform: translateY(-2px);
+            border-color: var(--border-hover);
+        }
+
+        .card h3 {
+            margin: 0;
+            display: flex;
+            align-items: center;
+            font-size: var(--fs-label);
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: none;
+            letter-spacing: 0;
+            text-align: left;
+            min-height: 0;
+        }
+        .val-display {
+            font-size: var(--fs-value);
+            font-weight: 500;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-main);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            justify-content: flex-start;
+            gap: 0 4px;
+            min-height: 0;
+            margin-top: 10px;
+            line-height: 1.1;
+        }
+        .unit { font-size: 0.5em; font-weight: 400; color: var(--text-muted); }
+        .period-note { font-size: var(--fs-note); color: var(--text-muted); margin-top: 6px; }
+
+        /* Symbol und Überschrift nebeneinander, alle übrigen Inhalte darunter. */
+        .card > .card-icon { grid-column: 1; grid-row: 1; width: 20px; height: 20px; margin: 0; align-self: center; stroke: currentColor; opacity: 0.85; flex: none; }
+        .card > h3 { grid-column: 2; grid-row: 1; }
+        .card > :not(.card-icon):not(h3):not(#frost-alarm) { grid-column: 1 / -1; }
+
+        .card.temp {
+            --accent-color: var(--color-temp);
+            --card-tint: rgba(38, 166, 154, 0.24);
+            --card-border: rgba(38, 166, 154, 0.50);
+            --card-top-start: #4fd1c5;
+            --card-top-mid: #14b8a6;
+            --card-top-end: #7dd3fc;
+        }
+        .card.min {
+            --accent-color: var(--color-min);
+            --card-tint: rgba(100, 181, 246, 0.24);
+            --card-border: rgba(100, 181, 246, 0.50);
+            --card-top-start: #93c5fd;
+            --card-top-mid: #60a5fa;
+            --card-top-end: #bfdbfe;
+        }
+        .card.max {
+            --accent-color: var(--color-max);
+            --card-tint: rgba(239, 83, 80, 0.24);
+            --card-border: rgba(239, 83, 80, 0.50);
+            --card-top-start: #fda4af;
+            --card-top-mid: #ef4444;
+            --card-top-end: #fecaca;
+        }
+        .card.pres {
+            --accent-color: var(--color-pres);
+            --card-tint: rgba(149, 117, 205, 0.24);
+            --card-border: rgba(149, 117, 205, 0.50);
+            --card-top-start: #c4b5fd;
+            --card-top-mid: #a78bfa;
+            --card-top-end: #ddd6fe;
+        }
+        .card.hum {
+            --accent-color: var(--color-temp);
+            --card-tint: rgba(45, 212, 191, 0.22);
+            --card-border: rgba(45, 212, 191, 0.50);
+            --card-top-start: #5eead4;
+            --card-top-mid: #2dd4bf;
+            --card-top-end: #99f6e4;
+        }
+        .card.rain {
+            --accent-color: var(--color-dry);
+            --card-tint: rgba(77, 208, 225, 0.24);
+            --card-border: rgba(77, 208, 225, 0.50);
+            --card-top-start: #67e8f9;
+            --card-top-mid: #22d3ee;
+            --card-top-end: #a5f3fc;
+        }
+        .dew-secondary { margin-top: 6px; color: var(--text-muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; font-size: var(--fs-note); }
+        .dew-secondary strong { color: var(--color-dew); font-size: var(--fs-label); }
+        .dew-secondary .unit { font-size: var(--fs-note); }
+
+        .card-icon { width: 20px; height: 20px; stroke: currentColor; opacity: 0.85; }
+
+        #frost-alarm { position: absolute; top: 12px; right: 14px; left: auto; bottom: auto; display: none; align-items: center; gap: 4px; color: var(--color-frost); animation: frost-pulse 1.5s infinite ease-in-out; }
+        .frost-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+        @keyframes frost-pulse { 0% { opacity: 0.3; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0.3; transform: scale(0.9); } }
+
+        .accent-text { color: var(--accent-color) !important; }
+        .pres-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin-top: 6px; font-size: var(--fs-label); }
+        .pres-rate { color: var(--text-muted); }
+        .pres-trend-arrow { font-weight: 800; color: var(--text-muted); line-height: 1; }
+        .pres-trend-arrow.up { color: #34d399; }
+        .pres-trend-arrow.down { color: #f87171; }
+        .pres-trend-arrow.flat { color: var(--text-muted); }
+        .trend-arrow { font-size: 0.6em; font-weight: 800; color: var(--text-muted); line-height: 1; }
+        .section-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .section-total { font-size: 0.85em; font-weight: 700; color: var(--color-dry); white-space: nowrap; }
+        /* Zeitraum-Auswahl bleibt auch beim Umbrechen (Handy) rechts. */
+        #rainPeriod { margin-left: auto; }
+        /* Regenkarte: drei Zeilen, Beschriftung links, Zahl rechtsbündig. */
+        .rain-lines { margin-top: 10px; font-variant-numeric: tabular-nums; }
+        .rain-line { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; color: var(--text-main); font-size: 1.15rem; font-weight: 600; line-height: 1.5; max-width: 150px; }
+        .rain-label { font-size: var(--fs-note); color: var(--text-muted); font-weight: 600; }
+
+        .chart-box {
+            position: relative;
+            height: 280px;
+            margin: 0 0 4px 0;
+            padding: 0;
+            background: none;
+            border: none;
+            border-radius: 0;
+            box-sizing: border-box;
+        }
+        .status-good { color: #34d399 !important; }
+        .status-warn { color: #facc15 !important; }
+        .status-crit { color: #f87171 !important; }
+
+        .value-flash {
+            animation: valueFlash 0.65s ease-out;
+        }
+        @keyframes valueFlash {
+            0% { filter: brightness(1.45); text-shadow: 0 0 10px rgba(255,255,255,0.25); }
+            100% { filter: brightness(1); text-shadow: none; }
+        }
+
+        /* Ein Diagrammbereich als eigene Karte: Überschrift, Diagramm, Legende und Auswahl. */
+        .panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: 18px;
+            padding: 18px 20px;
+            margin: 0 0 16px 0;
+        }
+        .section-header {
+            margin: 0 0 12px 0;
+            padding: 0;
+            display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+        }
+        .section-header h2 {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0;
+            color: var(--text-main); margin: 0;
+        }
+        .section-header h2 .unit { font-size: var(--fs-note); }
+        .section-icon {
+            width: 20px; height: 20px; flex: none;
+            stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+        }
+
+        .legend-box { display: flex; justify-content: flex-start; gap: 8px 14px; margin-top: 10px; font-size: 12px; color: var(--text-muted); flex-wrap: wrap; }
+        .legend-item { display: flex; align-items: center; gap: 6px; }
+        .legend-dot { width: 10px; height: 10px; border-radius: 3px; }
+        .temp-scale { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--text-muted); }
+        .temp-scale-bar { width: 200px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ba68c8, #64b5f6, #26a69a, #fff176, #ffb74d, #ef5350); }
+        .temp-scale-bar.hum { background: linear-gradient(90deg, #ffb74d, #fff176, #26a69a, #64b5f6, #ef5350); }
+
+        .rain-table { width: 100%; border-collapse: collapse; margin: 0; background: transparent; border: none; font-size: 13px; }
+        .rain-table th, .rain-table td { padding: 9px 0; text-align: left; border-bottom: 1px solid var(--border-color); }
+        .rain-table tr:last-child th, .rain-table tr:last-child td { border-bottom: none; }
+        .rain-table th { width: 45%; font-size: 13px; font-weight: 500; color: var(--text-muted); text-transform: none; letter-spacing: 0; }
+        .rain-table td { text-align: right; font-weight: 600; color: var(--text-main); transition: color 0.3s; }
+
+        .rate-badge {
+            background: var(--bg-surface-2);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 10px 14px;
+            display: inline-block;
+            min-width: 200px;
+            box-sizing: border-box;
+            text-align: left;
+        }
+        .rate-badge-label { font-size: 12px; text-transform: none; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 2px; }
+        .rate-badge-val { font-size: 1.1em; color: var(--color-dry); font-weight: 700; }
+
+        .rate-row {
+            display: flex;
+            justify-content: flex-start;
+            align-items: stretch;
+            gap: 10px;
+            margin: 14px 0 16px 0;
+            flex-wrap: wrap;
+        }
+
+        .month-badge-grid {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: flex-start;
+            align-items: stretch;
+            max-width: 100%;
+        }
+
+        .month-stat-badge { border-color: var(--border-color); }
+        .month-stat-val { font-size: 1em; color: var(--text-main); font-weight: 700; }
+
+        @media (max-width: 599px) {
+            :root { --fs-value: 1.75rem; --fs-label: 12px; --fs-note: 11px; }
+            body { padding: 10px; }
+            .main-title { font-size: 1.15em; }
+            .header-info { width: 100%; justify-content: space-between; }
+            .header-info .battery-badge { margin-left: auto; }
+            .panel { padding: 14px 12px; border-radius: 16px; }
+            .section-header h2 { font-size: 14px; }
+            .chart-box { height: 230px; }
+            .rate-badge { min-width: 150px; }
+            .stats { gap: 8px; margin-bottom: 8px; }
+            /* Auf dem Handy untereinander: Symbol oben, Überschrift, dann Wert. */
+            .card {
+                grid-template-columns: minmax(0, 1fr);
+                row-gap: 4px;
+                min-height: 0;
+                padding: 12px 10px;
+                border-radius: 14px;
+            }
+            .card > .card-icon, .card > h3 { grid-column: 1; grid-row: auto; }
+            .card > .card-icon { width: 18px; height: 18px; }
+            .val-display, .rain-lines { margin-top: 4px; }
+            .rain-line { font-size: 1rem; }
+            #frost-alarm { top: 8px; right: 8px; }
+            #frost-alarm svg { width: 16px; height: 16px; }
+            .frost-label { display: none; }
+            .frost-banner { font-size: 13px; }
+            #hum-display {
+                background-image: none !important;
+                -webkit-background-clip: border-box !important;
+                background-clip: border-box !important;
+                -webkit-text-fill-color: currentColor !important;
+            }
+        }
+
+        @media (min-width: 600px) {
+            body { padding: 20px 24px; }
+            .main-title { font-size: 1.4em; }
+            .stats { gap: 16px; margin-bottom: 16px; }
+            .card > .card-icon, .card-icon { width: 22px; height: 22px; }
+            .panel { padding: 18px 20px; }
+        }
+        /* Zweite Kartenreihe: Feuchte, Regen, Luftdruck, Helligkeit. Vier nebeneinander, auf schmalen Schirmen zwei mal zwei. */
+        .stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        @media (max-width: 819px) { .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .card.light {
+            --card-tint: rgba(250, 204, 21, 0.18);
+            --card-border: rgba(250, 204, 21, 0.45);
+        }
+        /* Akku: kleine Info rechts in der Titelzeile. */
+        .battery-badge {
+            display: flex; align-items: center; gap: 5px;
+            color: #22c55e; font-size: var(--fs-note); line-height: 1;
+        }
+        .battery-badge svg { width: 26px; height: 26px; }
+        .battery-badge .battery-volt { color: var(--text-muted); }
+        .rate-badge .unit { font-size: 0.8em; }
+        /* ---------- 3D-Gestaltung wie die frühere Wetterseite (Stand vor dem 12.10.2026), Farben unverändert ---------- */
+        body {
+            background-image: radial-gradient(circle at 50% 0%, #1d2c3b 0%, #0b1117 70%);
+            background-attachment: fixed;
+        }
+        .card {
+            --card-tint: rgba(148, 163, 184, 0.18);
+            background: linear-gradient(170deg, var(--card-tint) 0%, rgba(30, 41, 59, 0.78) 46%, rgba(15, 23, 42, 0.92) 100%);
+            border-color: var(--card-border, var(--border-color));
+            border-radius: 20px;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px color-mix(in srgb, var(--card-border, #475569) 48%, transparent) inset, 0 1px 0 rgba(255, 255, 255, 0.12) inset;
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.4s ease, border-color 0.3s ease;
+        }
+        /* Die Farbvariablen der einzelnen Karten haben Vorrang vor dem Grundton. */
+        .card.temp { --card-tint: rgba(38, 166, 154, 0.24); }
+        .card.min { --card-tint: rgba(100, 181, 246, 0.24); }
+        .card.max { --card-tint: rgba(239, 83, 80, 0.24); }
+        .card.pres { --card-tint: rgba(149, 117, 205, 0.24); }
+        .card.hum { --card-tint: rgba(45, 212, 191, 0.22); }
+        .card.rain { --card-tint: rgba(77, 208, 225, 0.24); }
+        .card.light { --card-tint: rgba(250, 204, 21, 0.20); --card-top-start: #fde68a; --card-top-mid: #facc15; --card-top-end: #fef3c7; }
+        .card::before {
+            content: ''; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 4px;
+            background: linear-gradient(90deg, var(--card-top-start, #94a3b8) 0%, var(--card-top-mid, #64748b) 45%, var(--card-top-end, #cbd5e1) 100%);
+        }
+        .card:hover {
+            transform: translateY(-6px);
+            border-color: var(--card-top-mid, var(--border-hover));
+            box-shadow: 0 22px 44px rgba(0, 0, 0, 0.58), 0 0 0 1px color-mix(in srgb, var(--card-top-mid, #475569) 35%, transparent) inset, 0 1px 0 rgba(255, 255, 255, 0.16) inset;
+        }
+        .val-display { text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55); }
+        .panel {
+            scroll-margin-top: 12px;
+            background: linear-gradient(170deg, rgba(51, 65, 85, 0.42) 0%, rgba(18, 27, 36, 0.96) 38%, #0f1720 100%);
+            border-color: rgba(148, 163, 184, 0.22);
+            border-radius: 24px;
+            box-shadow: 0 22px 48px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.10) inset;
+        }
+        .chart-box {
+            background: rgba(8, 13, 19, 0.55);
+            border: 1px solid rgba(148, 163, 184, 0.12);
+            border-radius: 18px;
+            padding: 10px 8px 6px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55) inset, 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+        select, .rate-badge, .data-status {
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+        }
+        select { background: linear-gradient(180deg, #1b2937, #0f1720); }
+        .rate-badge { background: linear-gradient(180deg, #17232f, #0f1720); }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header-box">
+        <div class="header-title">
+            <div class="main-title">Wetterstation Kirchheide</div>
+            <div class="altitude">160 m ü. NHN</div>
+        </div>
+        <div class="header-info">
+            <div id="data-status" class="data-status" role="status"></div>
+            <div id="battery-badge" class="battery-badge">
+                <svg id="battery-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="17" height="10" rx="2"></rect><path d="M22 10.5v3" stroke-width="2.5" stroke-linecap="round"></path><rect id="battery-fill" x="4.5" y="9.5" width="0" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg>
+                <span class="battery-volt"><span id="curr-battery">--</span> V</span>
+            </div>
+            <div class="info-wrapper" tabindex="0" aria-label="Info und Erklärungen">
+                <div class="info-icon">i</div>
+                <div class="info-tooltip">
+                    <b>INFO & DATEN-ERKLÄRUNG</b>
+                    <strong>Taupunkt:</strong> Temperatur, bei der Luftfeuchtigkeit kondensiert.<br>
+                    <strong>Luftdruck:</strong> Normalwert ca. 1013 hPa.<br>
+                    <strong>Niederschlag:</strong> In Deutschland ca. 800 l/m² pro Jahr (1 l/m² = 1 mm).<br>
+                    <strong>Diagramme:</strong> Auf eine Karte tippen, um zu ihrem Diagramm zu springen.
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="frost-banner" class="frost-banner">❄ Frostgefahr: <span id="frost-banner-temp">--</span> °C</div>
+
+    <div class="stats">
+        <div id="card-temp" class="card temp">
+            <div id="frost-alarm"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="2" x2="12" y2="22"></line><line x1="20" y1="12" x2="4" y2="12"></line><line x1="17.66" y1="6.34" x2="6.34" y2="17.66"></line><line x1="17.66" y1="17.66" x2="6.34" y2="6.34"></line></svg><span class="frost-label">Frostgefahr</span></div>
+            <svg id="icon-temp" class="card-icon" viewBox="0 0 24 24" fill="none" stroke-width="2.5"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
+            <h3>Temperatur</h3>
+            <div id="temp-display" class="val-display"><span id="curr-temp">--</span><span class="unit">°C</span><span id="temp-trend" class="trend-arrow">→</span></div>
+            <div class="dew-secondary"><span class="dew-secondary-label">Taupunkt</span><strong id="curr-temp-dew">--</strong><span class="unit dew-unit">°C</span></div>
+        </div>
+        <div class="card min">
+            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--color-min)"><path d="M12 9V3m0 0L9 6m3-3 3 3m-3 15v-6m0 0-3 3m3-3 3 3"></path><path d="M14 14.54V4a2 2 0 0 0-4 0v10.54a4 4 0 1 0 4 0Z"></path></svg>
+            <h3>Min-Temp</h3>
+            <div class="val-display accent-text" style="color: var(--color-min) !important;"><span id="min-temp-val">--</span><span class="unit">°C</span></div>
+            <div class="period-note minmax-period">Zeitraum: --</div>
+            <div class="period-note min-temp-time" id="min-temp-time"></div>
+        </div>
+        <div class="card max">
+            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color: var(--color-max)"><path d="M12 3v6m0 0L9 6m3 3 3-3m-3 9v6m0 0-3-3m3 3 3-3"></path><path d="M14 14.54V4a2 2 0 0 0-4 0v10.54a4 4 0 1 0 4 0Z"></path></svg>
+            <h3>Max-Temp</h3>
+            <div class="val-display accent-text" style="color: var(--color-max) !important;"><span id="max-temp-val">--</span><span class="unit">°C</span></div>
+            <div class="period-note minmax-period">Zeitraum: --</div>
+            <div class="period-note max-temp-time" id="max-temp-time"></div>
+        </div>
+    </div>
+
+    <div class="stats four">
+        <div id="card-hum" class="card hum">
+            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5L12 2 8.1 9.5C6.1 11.1 5 13 5 15a7 7 0 0 0 7 7Z"></path></svg>
+            <h3>Feuchte</h3>
+            <div id="hum-display" class="val-display accent-text"><span id="curr-hum">--</span><span class="unit">%</span><span id="hum-trend" class="trend-arrow">→</span></div>
+        </div>
+        <div id="rainCard" class="card rain">
+            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 14.89c0-4 5-9 8-9s8 5 8 9a8 8 0 0 1-16 0ZM5 18l1.5-1.5M10 20l1.5-1.5M15 18l1.5-1.5"></path></svg>
+            <h3>Regen l/m²</h3>
+            <div class="rain-lines">
+                <div class="rain-line"><span class="rain-label">Tag</span> <span id="day-rain">--</span></div>
+                <div class="rain-line"><span class="rain-label">Woche</span> <span id="week-rain">--</span></div>
+                <div class="rain-line"><span class="rain-label">Monat</span> <span id="curr-rain">--</span></div>
+            </div>
+        </div>
+        <div class="card pres">
+            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><path d="M12 7v5l3 3"></path></svg>
+            <h3>Luftdruck</h3>
+            <div class="val-display accent-text" style="color: var(--color-pres) !important;"><span id="curr-pres">--</span><span class="unit">hPa</span></div>
+            <div class="pres-sub">
+                <span id="pres-rate-val" class="pres-rate">-- hPa/h</span>
+                <span id="pres-trend-arrow" class="pres-trend-arrow flat">→</span>
+            </div>
+        </div>
+        <div id="card-light" class="card light">
+            <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"></path></svg>
+            <h3>Helligkeit</h3>
+            <div id="light-display" class="val-display"><span id="curr-light">--</span></div>
+            <div class="period-note" id="light-note">noch keine Werte</div>
+            <div class="period-note">Nachts automatisch empfindlicher</div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #86efac;"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>Temperatur</h2><select id="period" aria-label="Zeitraum Temperatur" onchange="fetchData()"></select></div>
+        <div class="chart-box"><canvas id="mainChart"></canvas></div>
+        <div class="legend-box">
+            <span class="legend-item"><span class="legend-dot" style="background: rgba(239, 68, 68, 0.45);"></span>Abstand Temperatur–Taupunkt ≤ 0,8 °C (Nebelgefahr)</span>
+            <span class="legend-item"><span class="legend-dot" style="background: rgba(249, 115, 22, 0.4);"></span>Abstand Temperatur–Taupunkt 0,8–1,2 °C</span>
+        </div>
+        <div class="temp-scale" aria-hidden="true"><span>−10 °C</span><div class="temp-scale-bar"></div><span>40 °C</span></div>
+    </div>
+
+    <div class="panel">
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #5eead4;"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5L12 2 8.1 9.5C6.1 11.1 5 13 5 15a7 7 0 0 0 7 7Z"/></svg>Feuchte</h2><select id="humidityPeriod" aria-label="Zeitraum Feuchte" onchange="fetchData()"></select></div>
+        <div class="chart-box"><canvas id="humidityChart"></canvas></div>
+        <div class="temp-scale" aria-hidden="true"><span>0 %</span><div class="temp-scale-bar hum"></div><span>100 %</span></div>
+    </div>
+
+    <section class="rain-section panel">
+    <div class="section-header"><div class="section-title"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: var(--color-dry);"><path d="M4 14.89c0-4 5-9 8-9s8 5 8 9a8 8 0 0 1-16 0ZM5 18l1.5-1.5M10 20l1.5-1.5M15 18l1.5-1.5"/></svg>Niederschlag</h2><span id="rain-total" class="section-total"></span></div><select id="rainPeriod" aria-label="Zeitraum Niederschlag" onchange="fetchData()"></select></div>
+    <div class="chart-box"><canvas id="rainChart"></canvas></div>
+    <div class="legend-box" id="rainDayLegend" style="display: none;">
+        <span class="legend-item"><span class="legend-dot" style="background: #34d399;"></span>&lt; 10 mm/h</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #facc15;"></span>30</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #fb923c;"></span>50</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #f87171;"></span>70</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #dc2626;"></span>100 mm/h</span>
+        <span class="legend-item" id="rainRateNote" style="opacity: 0.75;"></span>
+    </div>
+    <div class="legend-box" id="rainMonthLegend" style="display: none;">
+        <span class="legend-item"><span class="legend-dot" style="background: #34d399;"></span>&lt; 25 l/m²</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #facc15;"></span>25–50</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #fb923c;"></span>50–75</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #f87171;"></span>75–100</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #c084fc;"></span>≥ 100 l/m²</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #4b5563;"></span>keine Messdaten</span>
+        <span class="legend-item" style="opacity: 0.75;">Menge pro Monat in l/m² (1 l/m² = 1 mm)</span>
+    </div>
+    <div class="legend-box" id="rainLineLegend">
+        <span class="legend-item"><span class="legend-dot" style="background: #38bdf8;"></span>Kumuliert (Summe im Zeitraum, l/m²)</span>
+        <span class="legend-item" id="rainNormLegend" style="display: none;"><span style="display: inline-block; width: 14px; border-top: 2px dashed #94a3b8; vertical-align: middle; margin-right: 4px;"></span>Norm (kumuliert)</span>
+    </div>
+
+    <div class="rate-row">
+        <div class="rate-badge">
+            <span class="rate-badge-label">Aktuelle Regenrate</span>
+            <span id="ctrl-rain-rate" class="rate-badge-val">0.0</span> <span class="unit">mm/h</span>
+        </div>
+        <div class="rate-badge">
+            <span class="rate-badge-label">Max. Regenrate</span>
+            <span id="rain-peak-val" class="rate-badge-val">--</span> <span class="unit">mm/h</span>
+        </div>
+        <div id="prev-month-rain-grid" class="month-badge-grid"></div>
+    </div>
+
+    <table class="rain-table">
+        <tbody>
+            <tr><th scope="row">Info</th><td id="rain-last-val">--</td></tr>
+            <tr><th scope="row">Zeitraum-Summe</th><td id="rain-range-sum-val">--</td></tr>
+            <tr><th scope="row">Peak-Zeit</th><td id="rain-peak-time-val">--</td></tr>
+            <tr><th scope="row">Vergleich zur Norm</th><td id="rain-norm-val">--</td></tr>
+            <tr><th scope="row">Regenereignis</th><td id="rain-event-val">--</td></tr>
+        </tbody>
+    </table>
+
+    </section>
+
+    <div class="panel">
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: var(--color-pres);"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 3"/></svg>Luftdruck</h2><select id="pressurePeriod" aria-label="Zeitraum Luftdruck" onchange="fetchData()"></select></div>
+        <div class="chart-box"><canvas id="pressureChart"></canvas></div>
+    </div>
+
+    <div class="panel">
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #facc15;"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Helligkeit <span id="light-now" class="unit"></span></h2><select id="lightPeriod" aria-label="Zeitraum Helligkeit" onchange="fetchData()"></select></div>
+        <div class="chart-box"><canvas id="lightChart"></canvas></div>
+    </div>
+
+    <div class="panel">
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #4ade80;"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/></svg>Akku <span id="battery-now" class="unit"></span></h2><select id="batteryPeriod" aria-label="Zeitraum Akku" onchange="fetchData()"></select></div>
+        <div class="chart-box"><canvas id="batteryChart"></canvas></div>
+    </div>
+</div>
+
+<script>
+const URL_BASE = "https://wetterdaten-98f0f-default-rtdb.europe-west1.firebasedatabase.app";
+const DATA_BASES = { history: URL_BASE, test: `${URL_BASE}/test` };
+// V2-Test: nur Werte ab dem Start der Firebase-Version 2.01 am Board zeigen, ältere Probeläufe ausblenden.
+const TEST_START = new Date(2026, 10, 29, 9, 39, 0);
+const SENSOR_CHANNELS = ['temperature', 'humidity', 'pressure'];
+const FETCH_QUERY_SENSOR = '?orderBy="$key"&limitToLast=2000';
+const FULL_QUERY = '?orderBy="$key"';
+
+async function readFirebase(url, query) {
+    const response = await fetch(url + query);
+    if (!response.ok) throw new Error(`Firebase HTTP ${response.status}`);
+    return await response.json();
+}
+
+// Spart Datenvolumen: der erste Abruf lädt den Bestand, jeder weitere nur die neuen Einträge (Push-Keys sind zeitlich sortiert).
+const incrementalCache = {};
+async function fetchIncremental(url, firstQuery) {
+    const cache = incrementalCache[url];
+    const full = firstQuery === FULL_QUERY;
+    const backfill = full && !cache?.full;
+    const query = !backfill && cache?.lastKey
+        ? `?orderBy="$key"&startAt=${encodeURIComponent(JSON.stringify(cache.lastKey))}` : firstQuery;
+    const fresh = await readFirebase(url, query);
+    const current = incrementalCache[url];
+    const data = current ? current.data : {};
+    if (fresh) Object.assign(data, fresh);
+    const keys = Object.keys(data).sort();
+    incrementalCache[url] = { data, lastKey: keys.at(-1) || null, full: full || !!current?.full };
+    return data;
+}
+
+// Abgeschlossene Monate ändern sich nicht mehr: nur einmal laden.
+const onceCache = {};
+function fetchOnce(url, query = FULL_QUERY) {
+    if (!(url in onceCache)) {
+        onceCache[url] = readFirebase(url, query).catch(error => {
+            delete onceCache[url];
+            throw error;
+        });
+    }
+    return onceCache[url];
+}
+
+function sensorEntries(data, source) {
+    return Object.entries(data || {}).flatMap(([key, reading]) => {
+        const date = getUniversalDate(key);
+        // light-Einträge der Version 2.05 hatten in value Lux, der Rohwert stand in gesamt.
+        const value = reading?.gesamt ?? reading?.value;
+        return value != null && value !== '' && Number.isFinite(+value) && Number.isFinite(+date)
+            && !(source === 'test' && date < TEST_START)
+            ? [{ date, value: +value, source, stage: reading.stufe || 'tag' }] : [];
+    });
+}
+
+const monthNames = ["Januar", "Februar", "M\u00e4rz", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+const PRES_OFFSET = 14.5;
+let charts = {};
+// Ungefilterte Messreihen für die Mini-Verläufe in den Kopfkarten.
+let sparkSource = null;
+// Zeiträume der Diagramme (Start, Ende) und die daraus entstandenen Zeitachsen.
+let periodBounds = {};
+const chartGrids = {};
+// Nach dem ersten Laden werden die Auswahlfelder nicht mehr gesperrt, sonst würden sie jede Minute kurz blockiert.
+let initialLoadDone = false;
+// Leere Positionen (fehlende Messwerte zur vollen Stunde) zeigen keinen Tooltip.
+Chart.defaults.plugins.tooltip.filter = item => item.parsed.y !== null;
+const CHART_TEXT_COLOR = '#94a3b8';
+const CHART_GRID_COLOR = 'rgba(255,255,255,0.05)';
+// Gemeinsame Regeln für die Zeitachsen aller Diagramme. Auf dem Handy werden die Abstände größer.
+const isNarrowScreen = () => window.innerWidth < 600;
+// Gemeinsames Aussehen aller Diagramme: gleiche Schrift, gleiche Legendenkästchen und gleich breite linke Achse,
+// damit die Zeichenflächen untereinander bündig stehen.
+Chart.defaults.font.family = "'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+Chart.defaults.font.size = isNarrowScreen() ? 10 : 11;
+Chart.defaults.plugins.legend.labels.boxWidth = 10;
+Chart.defaults.plugins.legend.labels.boxHeight = 10;
+Chart.register({
+    id: 'gleicheAchsen',
+    beforeLayout: chart => {
+        const y = chart.options.scales?.y;
+        if (y) y.afterFit = scale => { if (scale.options.display) scale.width = Math.max(scale.width, isNarrowScreen() ? 44 : 68); };
+    }
+});
+// Bei kurzen Zeiträumen: eine Uhrzeit alle 1, 2 oder 4 Stunden.
+const hourTickStep = hrs => (hrs <= 4 ? 1 : (hrs <= 12 ? 2 : 4)) * (isNarrowScreen() ? 2 : 1);
+// Bei langen Zeiträumen: ein Datum an jedem n-ten Tag, damit höchstens 8 (Handy: 4) Daten stehen.
+const dayTickStep = dayCount => Math.max(1, Math.ceil(dayCount / (isNarrowScreen() ? 4 : 8)));
+const PREVIOUS_MONTHS_TO_SHOW = 3;
+const RAIN_CLASS_LIGHT_MAX = 2.5;
+const RAIN_CLASS_MODERATE_MAX = 10;
+const RAIN_BAR_COLOR = '#4dd0e1';
+const RAIN_NO_DATA_COLOR = '#4b5563';
+// Balkenfarbe nach der Regenmenge des Balkens in l/m² (1 l/m² = 1 mm): Stunden-, Tages- und Zeitraumbalken.
+const RAIN_AMOUNT_CLASSES = [
+    { min: 20, color: '#c084fc' },
+    { min: 10, color: '#f87171' },
+    { min: 5, color: '#fb923c' },
+    { min: 2.5, color: '#facc15' },
+    { min: 1, color: '#34d399' },
+    { min: 0, color: RAIN_BAR_COLOR }
+];
+// Monatsbalken (Jahresansicht): eigene, größere Stufen.
+const RAIN_MONTH_AMOUNT_CLASSES = [
+    { min: 100, color: '#c084fc' },
+    { min: 75, color: '#f87171' },
+    { min: 50, color: '#fb923c' },
+    { min: 25, color: '#facc15' },
+    { min: 0, color: '#34d399' }
+];
+const getRainAmountColor = (amount, classes) => classes.find(c => amount >= c.min).color;
+// Fließende Farbskala für Stunden- und Tagesbalken (l/m²): zwischen den Stützpunkten wird weich gemischt.
+const RAIN_AMOUNT_SCALE = [
+    { t: 0, color: RAIN_BAR_COLOR },
+    { t: 1, color: '#34d399' },
+    { t: 2.5, color: '#facc15' },
+    { t: 5, color: '#fb923c' },
+    { t: 10, color: '#f87171' },
+    { t: 20, color: '#c084fc' }
+];
+// Balkenfarbe nach der höchsten Regenrate (mm/h) im Balken, berechnet wie die Karte "Max. Regenrate" (von Messpunkt zu Messpunkt, ca. 1 Minute).
+// Ein einzelner Kipper (0,26 mm) in einer Minute ergibt ca. 15 mm/h, deshalb beginnen die Stufen erst bei 20 mm/h.
+const RAIN_RATE_CLASSES = [
+    { min: 80, color: '#dc2626' },
+    { min: 60, color: '#f87171' },
+    { min: 40, color: '#fb923c' },
+    { min: 20, color: '#facc15' },
+    { min: 0, color: '#34d399' }
+];
+// Fließende Farbskala für Stunden- und Tagesbalken nach Regenrate (mm/h), gleiche Farben wie RAIN_RATE_CLASSES.
+const RAIN_RATE_SCALE = [
+    { t: 0, color: '#34d399' },
+    { t: 10, color: '#34d399' },
+    { t: 30, color: '#facc15' },
+    { t: 50, color: '#fb923c' },
+    { t: 70, color: '#f87171' },
+    { t: 100, color: '#dc2626' }
+];
+const RAIN_RATE_LABEL_MIN = 30; // ab dieser Regenrate (mm/h) steht die Zahl über dem Balken
+const RAIN_HEAVY_DAY_MM = 20; // Starkregen-Tag ab dieser Menge (l/m²)
+const RAIN_HEAVY_HOUR_MM = 10; // Starkregen-Stunde ab dieser Menge (l/m²)
+const RAIN_DRY_MIN_DAY = 3; // Trockenphase ab so vielen Tagen ohne Regen
+const RAIN_DRY_MIN_HOUR = 12; // Trockenphase ab so vielen Stunden ohne Regen
+const getRainRateColor = rate => RAIN_RATE_CLASSES.find(c => rate >= c.min).color;
+const MONTHLY_RAIN_NORMAL_MM = [67, 53, 57, 51, 70, 78, 76, 74, 59, 58, 66, 73];
+
+function getRainIntensityColor(rate) {
+    if (rate < RAIN_CLASS_LIGHT_MAX) return STATUS_COLORS.good;
+    if (rate < RAIN_CLASS_MODERATE_MAX) return STATUS_COLORS.warn;
+    return STATUS_COLORS.crit;
+}
+
+function getRainIntensityLabel(rate) {
+    if (rate < RAIN_CLASS_LIGHT_MAX) return 'leicht';
+    if (rate < RAIN_CLASS_MODERATE_MAX) return 'mäßig';
+    return 'stark';
+}
+
+function formatDateTimeShort(dt) {
+    if (!(dt instanceof Date) || isNaN(dt)) return '--';
+    const day = dt.getDate().toString().padStart(2, '0');
+    const month = (dt.getMonth() + 1).toString().padStart(2, '0');
+    const hh = dt.getHours().toString().padStart(2, '0');
+    const mm = dt.getMinutes().toString().padStart(2, '0');
+    return `${day}.${month}. ${hh}:${mm}`;
+}
+
+function analyzeRainTimeline(series) {
+    if (!series || series.length < 2) {
+        return {
+            currentRainRate: 0,
+            maxRate: 0,
+            maxRateTime: null,
+            lastRainTime: null,
+            rangeSum: 0,
+            latestEventStart: null,
+            latestEventEnd: null
+        };
+    }
+
+    let currentRainRate = 0;
+    let maxRate = 0;
+    let maxRateTime = null;
+    let lastRainTime = null;
+    let latestEventStart = null;
+    let latestEventEnd = null;
+
+    let inRain = false;
+    let currentRainStart = null;
+
+    for (let i = 1; i < series.length; i++) {
+        const prev = series[i - 1];
+        const curr = series[i];
+        const diffVal = curr.value - prev.value;
+        const diffHours = (curr.date - prev.date) / 3600000;
+        if (!(diffHours > 0)) continue;
+
+        const rate = diffVal >= 0 ? diffVal / diffHours : 0;
+        if (i === series.length - 1) currentRainRate = rate;
+
+        if (rate > maxRate) {
+            maxRate = rate;
+            maxRateTime = curr.date;
+        }
+
+        const isRaining = diffVal > 0;
+        if (isRaining) {
+            lastRainTime = curr.date;
+            if (!inRain) {
+                inRain = true;
+                currentRainStart = prev.date;
+                latestEventStart = currentRainStart;
+            }
+        } else if (inRain && currentRainStart) {
+            latestEventEnd = prev.date;
+            inRain = false;
+            currentRainStart = null;
+        }
+    }
+
+    const lastPoint = series[series.length - 1].date;
+    if (inRain && currentRainStart) {
+        latestEventEnd = lastPoint;
+    }
+
+    const rangeSum = Math.max(0, series[series.length - 1].value - series[0].value);
+
+    return {
+        currentRainRate,
+        maxRate,
+        maxRateTime,
+        lastRainTime,
+        rangeSum,
+        latestEventStart,
+        latestEventEnd
+    };
+}
+
+function createVerticalGradient(ctx, chartArea, color) {
+    if (!chartArea) return null;
+    const gradient = ctx.createLinearGradient(0, chartArea.bottom, 0, chartArea.top);
+    gradient.addColorStop(0, color + '00');
+    gradient.addColorStop(1, color + '22');
+    return gradient;
+}
+
+function getUniversalDate(id) {
+    // Nur echte Datumsschlüssel: Firebase-Push-Keys dürfen selbst "-" und "_" enthalten.
+    if (/^\d{4}-\d{1,2}-\d{1,2}_\d{1,2}:\d{1,2}:\d{1,2}$/.test(id)) {
+        const parts = id.split('_'); 
+        const dateParts = parts[0].split('-'); 
+        const timeParts = parts[1].split(':'); 
+        return new Date(dateParts[0], dateParts[1] - 1, dateParts[2], timeParts[0], timeParts[1], timeParts[2]);
+    }
+    if (/^\d{8}_\d{4}$/.test(id)) {
+        const y = id.substring(0, 4), m = parseInt(id.substring(4, 6)) - 1, d = id.substring(6, 8), hh = id.substring(9, 11), mm = id.substring(11, 13);
+        return new Date(y, m, d, hh, mm);
+    }
+    if (!/^[-0-9A-Z_a-z]{20}$/.test(id)) return new Date(NaN);
+    const PUSH_CHARS = "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+    let time = 0; const data = id.substring(0, 8);
+    for (let i = 0; i < data.length; i++) time = time * 64 + PUSH_CHARS.indexOf(data.charAt(i));
+    return new Date(time);
+}
+
+function getTempColor(t) { 
+    if (t < -10) return '#ba68c8'; 
+    if (t < 0)   return '#64b5f6'; 
+    if (t < 10)  return '#26a69a'; 
+    if (t < 20)  return '#fff176'; 
+    if (t < 30)  return '#ffb74d'; 
+    return '#ef5350';                                  
+}
+
+function getHumidityColor(h) {
+    const status = getHumidityStatus(h);
+    return STATUS_COLORS[status];
+}
+
+function clampByte(v) {
+    return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+function parseCssRgb(value) {
+    if (!value) return null;
+    const m = value.match(/rgba?\(([^)]+)\)/i);
+    if (!m) return null;
+    const parts = m[1].split(',').map(p => Number.parseFloat(p.trim()));
+    if (parts.length < 3 || parts.slice(0, 3).some(n => Number.isNaN(n))) return null;
+    return [clampByte(parts[0]), clampByte(parts[1]), clampByte(parts[2])];
+}
+
+function mixRgb(base, target, ratio) {
+    return [
+        clampByte(base[0] + (target[0] - base[0]) * ratio),
+        clampByte(base[1] + (target[1] - base[1]) * ratio),
+        clampByte(base[2] + (target[2] - base[2]) * ratio)
+    ];
+}
+
+function toRgbCss(rgb) {
+    return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+function toRgbaCss(rgb, alpha) {
+    return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}
+
+function applyDynamicCardTheme(cardId, valueDisplayId) {
+    const card = document.getElementById(cardId);
+    const valueDisplay = document.getElementById(valueDisplayId);
+    if (!card || !valueDisplay) return;
+
+    const rgb = parseCssRgb(getComputedStyle(valueDisplay).color);
+    if (!rgb) return;
+
+    const topStart = mixRgb(rgb, [255, 255, 255], 0.35);
+    const topEnd = mixRgb(rgb, [255, 255, 255], 0.62);
+
+    card.style.setProperty('--card-tint', toRgbaCss(rgb, 0.24));
+    card.style.setProperty('--card-border', toRgbaCss(rgb, 0.52));
+    card.style.setProperty('--card-top-start', toRgbCss(topStart));
+    card.style.setProperty('--card-top-mid', toRgbCss(rgb));
+    card.style.setProperty('--card-top-end', toRgbCss(topEnd));
+}
+
+function calculateDewPoint(temp, hum) { 
+    // Keine Zahl statt 0, sonst würde ein Sensorfehler als 0 °C Taupunkt erscheinen.
+    if (temp === undefined || hum === undefined || hum <= 0) return NaN;
+    const a = 17.27, b = 237.7, alpha = ((a * temp) / (b + temp)) + Math.log(hum / 100.0); 
+    return (b * alpha) / (a - alpha); 
+}
+
+function findNearestHumidity(tempEntry, humidityEntries, maxDifferenceMs = 5 * 60 * 1000) {
+    let left = 0, right = humidityEntries.length;
+    while (left < right) {
+        const mid = (left + right) >>> 1;
+        if (humidityEntries[mid].date < tempEntry.date) left = mid + 1;
+        else right = mid;
+    }
+    const before = humidityEntries[left - 1], after = humidityEntries[left];
+    const nearest = !after || (before && tempEntry.date - before.date <= after.date - tempEntry.date) ? before : after;
+    return nearest && Math.abs(nearest.date - tempEntry.date) <= maxDifferenceMs ? nearest : null;
+}
+
+// Markiert Taupunktnähe bis 1,2 °C; bis 0,8 °C rot, darüber orange.
+const DEW_RED_MAX = 0.8;
+const DEW_ORANGE_MAX = 1.2;
+const dewRiskZones = {
+    id: 'dewRiskZones',
+    beforeDatasetsDraw(chart) {
+        const values = chart.dewValues;
+        if (!values || !chart.chartArea || !chart.scales.x) return;
+        const points = chart.data.datasets[0].data;
+        const { ctx, chartArea, scales } = chart;
+        ctx.save();
+        for (let i = 0; i < values.length; i++) {
+            const rawGap = points[i]?.y == null ? NaN : Number(points[i].y) - Number(values[i]);
+            if (!Number.isFinite(rawGap) || rawGap > DEW_ORANGE_MAX) continue;
+            // Taupunkt über der Temperatur (Sensorabweichung bei Sättigung) zählt wie 0 °C Abstand.
+            const gap = Math.max(0, rawGap);
+            const x = scales.x.getPixelForValue(points[i].x);
+            // Über Datenlücken hinweg nicht flächig färben: höchstens 8 Pixel zum Nachbarn.
+            const near = j => { const nx = scales.x.getPixelForValue(points[j].x); return Math.abs(nx - x) > 16 ? x + Math.sign(nx - x) * 16 : nx; };
+            const previousX = i > 0 ? near(i - 1) : x - 8;
+            const nextX = i < values.length - 1 ? near(i + 1) : x + 8;
+            // Bis zur Mitte zwischen den Messpunkten zeichnen, damit sich
+            // halbtransparente Warnflächen nicht gegenseitig überlagern.
+            const left = i > 0 ? (previousX + x) / 2 : x - 8;
+            const right = i < values.length - 1 ? (x + nextX) / 2 : x + 8;
+            let zoneColor;
+            if (gap <= DEW_RED_MAX) {
+                const redAlpha = 0.16 + (0.06 * (DEW_RED_MAX - gap) / DEW_RED_MAX);
+                zoneColor = `rgba(239, 68, 68, ${redAlpha.toFixed(3)})`;
+            } else {
+                // Startet bei der Rotgrenze mit gleicher Deckkraft, damit kein Sprung entsteht.
+                const orangeAlpha = 0.08 + (0.08 * (DEW_ORANGE_MAX - gap) / (DEW_ORANGE_MAX - DEW_RED_MAX));
+                zoneColor = `rgba(249, 115, 22, ${orangeAlpha.toFixed(3)})`;
+            }
+            ctx.fillStyle = zoneColor;
+            ctx.fillRect(left, chartArea.top, Math.max(2, right - left), chartArea.bottom - chartArea.top);
+        }
+        ctx.restore();
+    }
+};
+
+function getCutoffDate(val, now) {
+    if (val === 30) {
+        return new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
+    }
+    return new Date(now.getTime() - (val * 3600000));
+}
+
+function getPeriodConfig(periodValue, now) {
+    if (periodValue === 'all') return { start: new Date(0), end: now, chartHours: 30 };
+    if (periodValue.startsWith('year:')) {
+        const year = Number(periodValue.slice(5));
+        return { start: new Date(year, 0, 1), end: new Date(year + 1, 0, 1), chartHours: 30 };
+    }
+    if (periodValue === 'prevMonth') {
+        return {
+            start: new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0),
+            end: new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999),
+            chartHours: 30,
+            isPrevMonth: true
+        };
+    }
+
+    if (periodValue === 'year') {
+        return {
+            start: new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0),
+            end: now,
+            chartHours: 30,
+            isPrevMonth: false
+        };
+    }
+
+    if (periodValue === 'today') {
+        return {
+            start: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0),
+            end: now,
+            chartHours: 24,
+            isPrevMonth: false
+        };
+    }
+
+    const hours = parseInt(periodValue, 10);
+    return {
+        start: getCutoffDate(hours, now),
+        end: now,
+        chartHours: hours,
+        isPrevMonth: false
+    };
+}
+
+function setDataStatus(kind, text) {
+    const el = document.getElementById('data-status');
+    if (!el) return;
+    el.className = `data-status ${kind}`;
+    el.textContent = text;
+}
+
+function setControlsDisabled(disabled) {
+    document.querySelectorAll('select').forEach(sel => {
+        sel.disabled = disabled;
+    });
+}
+
+const STATUS_COLORS = {
+    good: '#34d399',
+    warn: '#facc15',
+    crit: '#f87171'
+};
+
+const _valueMemory = Object.create(null);
+
+function classifyTrafficLight(value, warnLow, warnHigh, critLow, critHigh) {
+    if (value <= critLow || value >= critHigh) return 'crit';
+    if (value <= warnLow || value >= warnHigh) return 'warn';
+    return 'good';
+}
+
+function applyStatusClass(el, status) {
+    if (!el) return;
+    el.classList.remove('status-good', 'status-warn', 'status-crit');
+    el.classList.add(`status-${status}`);
+}
+
+function setValueWithFlash(elOrId, valueText) {
+    const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+    if (!el) return;
+    const key = el.id || `${el.tagName}:${el.className}`;
+    const prev = _valueMemory[key];
+    if (prev !== valueText) {
+        el.textContent = valueText;
+        el.classList.remove('value-flash');
+        void el.offsetWidth;
+        el.classList.add('value-flash');
+        _valueMemory[key] = valueText;
+    } else {
+        el.textContent = valueText;
+    }
+}
+
+function getHumidityStatus(h) {
+    return classifyTrafficLight(h, 35, 75, 25, 88);
+}
+
+function getPressureRateStatus(ratePerHour) {
+    const absRate = Math.abs(ratePerHour);
+    if (absRate >= 0.7) return 'crit';
+    if (absRate >= 0.35) return 'warn';
+    return 'good';
+}
+
+// Farbe der Luftdruck-Änderung pro Stunde nach Richtung: fallend (Minus) rot, steigend oder gleich grün.
+// Die Entscheidung folgt dem angezeigten Wert (auf zwei Stellen gerundet), damit "-0.00" nicht rot erscheint.
+function getPressureRateDirectionStatus(ratePerHour) {
+    return Math.round(ratePerHour * 100) < 0 ? 'crit' : 'good';
+}
+
+function getRainMonthMeta(now, offset) {
+    const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    return {
+        year: d.getFullYear(),
+        monthName: monthNames[d.getMonth()]
+    };
+}
+
+async function loadRainMonth(base, month, current) {
+    // Ältere Regenmesser und die V2 verwenden unterschiedliche Schreibweisen für März.
+    const names = month.monthName === monthNames[2] ? [month.monthName, 'Maerz'] : [month.monthName];
+    const data = await Promise.all(names.map(name => {
+        const url = `${base}/Regenmesser/${month.year}/${encodeURIComponent(name)}.json`;
+        return current ? fetchIncremental(url, FULL_QUERY) : fetchOnce(url);
+    }));
+    const merged = Object.assign({}, ...data);
+    if (base === DATA_BASES.test) {
+        for (const key of Object.keys(merged)) {
+            if (!(merged[key]?.unix_ms >= +TEST_START)) delete merged[key];
+        }
+    }
+    return merged;
+}
+
+function showRainYears(data, currentYear, selected) {
+    const select = document.getElementById('rainPeriod');
+    select.querySelectorAll('option[data-archive]').forEach(option => option.remove());
+    const years = Object.keys(data || {}).filter(year => /^\d{4}$/.test(year) && +year > 2000 && +year < currentYear).sort().reverse();
+    for (const year of years) {
+        const option = new Option(`Jahr ${year}`, `year:${year}`);
+        option.dataset.archive = '';
+        select.add(option);
+    }
+    select.value = selected;
+    if (!select.value) select.value = 'today';
+}
+
+function parseRainEntries(dataR) {
+    const sortEntries = (arr) => arr.sort((a, b) => a.date - b.date);
+    if (!dataR) return [];
+    return sortEntries(Object.keys(dataR).map(k => {
+        const p = (dataR[k]?.zeitstempel || '').split(/[. :]/);
+        // Neue Einträge: unix_ms (ab 1970) ist auch in der doppelten Stunde der Zeitumstellung eindeutig.
+        // Der alte Regenmesser zählt unix_ms ab dem Jahr 2000, dort gilt der zeitstempel (Ortszeit).
+        const ms = Number(dataR[k]?.unix_ms);
+        const entry = {
+            date: ms > 1.5e12 ? new Date(ms) : p.length >= 6 ? new Date(p[2], p[1] - 1, p[0], p[3], p[4], p[5]) : new Date(NaN),
+            tag: parseFloat(dataR[k]?.wippe_tag),
+            monat: parseFloat(dataR[k]?.wippe_monat),
+            jahr: parseFloat(dataR[k]?.wippe_jahr)
+        };
+        return ms > 1.5e12 ? ohneTestschlaege(entry) : entry;
+    }).filter(entry => Number.isFinite(+entry.date) && Number.isFinite(entry.monat)));
+}
+
+// Am 01.12.2026 hat die Station bei Tests 37 Wippschläge (9,62 l/m²) gezählt; sie stecken in ihren Zählerständen.
+// Abzug nur in der Anzeige: Tag am 01.12.2026, Monat im Dezember 2026, Jahr bis Ende 2026. Ab 2027 wird nichts geändert.
+// Der Mindest-Jahresstand schaltet den Abzug ab, falls die Zähler auf der Station vorher zurückgesetzt werden.
+const TEST_REGEN = { menge: 9.62, ab: new Date(2026, 11, 1), jahrMindestens: 11.69 };
+
+function ohneTestschlaege(entry) {
+    const d = entry.date;
+    if (!(d >= TEST_REGEN.ab && d.getFullYear() === 2026 && entry.jahr >= TEST_REGEN.jahrMindestens)) return entry;
+    const abzug = v => Math.max(0, Math.round((v - TEST_REGEN.menge) * 100) / 100);
+    return { date: d, tag: d.getDate() === 1 ? abzug(entry.tag) : entry.tag, monat: abzug(entry.monat), jahr: abzug(entry.jahr) };
+}
+
+function buildMonthSeries(entriesR) {
+    if (!entriesR || entriesR.length === 0) return [];
+
+    const first = entriesR[0];
+    let prevMonat = Number(first.monat) || 0;
+    let cumulative = Math.max(0, Number(first.tag) || 0);
+
+    const series = [{ date: first.date, value: cumulative }];
+
+    for (let i = 1; i < entriesR.length; i++) {
+        const currMonat = Number(entriesR[i].monat) || 0;
+        const delta = currMonat - prevMonat;
+
+        if (delta >= 0) {
+            cumulative += delta;
+        } else {
+            // Zähler wurde zurückgesetzt (z. B. Neustart): neuer Stand zählt wieder ab 0.
+            cumulative += Math.max(0, currMonat);
+        }
+
+        series.push({ date: entriesR[i].date, value: cumulative });
+        prevMonat = currMonat;
+    }
+
+    return series;
+}
+
+function getCorrectedMonthAmount(entriesR) {
+    const series = buildMonthSeries(entriesR);
+    if (series.length === 0) return null;
+    return series[series.length - 1].value;
+}
+
+// Woche = laufende Kalenderwoche (Montag 00:00 bis jetzt), aus den Einträgen des ganzen Jahres.
+function getWeekRainAmount(entriesR, now) {
+    const series = buildMonthSeries(entriesR);
+    if (series.length === 0) return 0;
+    const weekStart = new Date(now);
+    weekStart.setHours(0, 0, 0, 0);
+    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+    // Zählerstand direkt vor Wochenbeginn; ohne früheren Eintrag beginnt die Zählung bei 0.
+    let baseline = 0;
+    for (const point of series) {
+        if (point.date >= weekStart) break;
+        baseline = point.value;
+    }
+    return Math.max(0, series[series.length - 1].value - baseline);
+}
+
+function updatePreviousMonthsUI(prevMonthStats) {
+    const grid = document.getElementById('prev-month-rain-grid');
+    grid.innerHTML = '';
+    if (!prevMonthStats || prevMonthStats.length === 0) return;
+
+    for (const month of prevMonthStats) {
+        const badge = document.createElement('div');
+        badge.className = 'rate-badge month-stat-badge';
+        badge.innerHTML = `
+            <span class="rate-badge-label">${month.label}</span>
+            <span class="month-stat-val">${month.amount.toFixed(1)}</span> <span class="unit">l/m²</span>
+        `;
+        grid.appendChild(badge);
+    }
+}
+
+let fetchSequence = 0;
+async function fetchData() {
+    const sequence = ++fetchSequence;
+    const now = new Date();
+    const tempPeriodValue = document.getElementById('period').value;
+    const humidityPeriodValue = document.getElementById('humidityPeriod').value;
+    const rainPeriodValue = document.getElementById('rainPeriod').value;
+    const pressurePeriodValue = document.getElementById('pressurePeriod').value;
+    // Betrieb: alle Werte kommen aus den echten Kanälen (die Auswahl Historie/Test gibt es nicht mehr).
+    const sensorSources = ['history'];
+    const rainBase = DATA_BASES.history;
+    const archiveYear = rainPeriodValue.startsWith('year:') ? Number(rainPeriodValue.slice(5)) : null;
+    const tempPeriodLabel = document.getElementById('period').selectedOptions[0].text;
+    document.querySelectorAll('.minmax-period').forEach(el => { el.textContent = `Zeitraum: ${tempPeriodLabel}`; });
+
+    const tempPeriod = getPeriodConfig(tempPeriodValue, now);
+    const humidityPeriod = getPeriodConfig(humidityPeriodValue, now);
+    const rainPeriod = getPeriodConfig(rainPeriodValue, now);
+    const pressurePeriod = getPeriodConfig(pressurePeriodValue, now);
+    periodBounds = { temp: tempPeriod, hum: humidityPeriod, pres: pressurePeriod };
+
+    if (!initialLoadDone) {
+        setDataStatus('loading', 'Lade Messdaten...');
+        setControlsDisabled(true);
+    }
+    
+    const rainMonthInfos = [];
+    for (let i = 0; i <= PREVIOUS_MONTHS_TO_SHOW; i++) {
+        rainMonthInfos.push(getRainMonthMeta(now, i));
+    }
+    const yearMonthInfos = [];
+    for (let m = 0; m <= now.getMonth(); m++) {
+        yearMonthInfos.push({ year: now.getFullYear(), monthName: monthNames[m] });
+    }
+    try {
+        const warnings = new Set();
+        const readOrEmpty = async (promise, label) => {
+            try { return await promise; }
+            catch (error) { console.warn(label, error); warnings.add(label); return null; }
+        };
+        const sensorPeriods = [tempPeriodValue, humidityPeriodValue, pressurePeriodValue];
+        const loadSensor = async (channel, index) => {
+            const query = ['all', '30', '168', '336'].includes(sensorPeriods[index]) ||
+                (channel === 'humidity' && ['all', '30', '168', '336'].includes(tempPeriodValue))
+                ? FULL_QUERY : FETCH_QUERY_SENSOR;
+            const entries = await Promise.all(sensorSources.map(async source => {
+                const url = `${DATA_BASES[source]}/${channel}.json`;
+                const data = await readOrEmpty(fetchIncremental(url, query), source === 'test' ? 'V2-Test' : 'Historie');
+                return sensorEntries(data, source);
+            }));
+            return entries.flat().sort((a, b) => a.date - b.date);
+        };
+        const monthRequests = new Map();
+        const loadMonth = meta => {
+            const key = `${meta.year}/${meta.monthName}`;
+            if (!monthRequests.has(key)) {
+                const current = meta.year === rainMonthInfos[0].year && meta.monthName === rainMonthInfos[0].monthName;
+                monthRequests.set(key, readOrEmpty(loadRainMonth(rainBase, meta, current), 'Niederschlag'));
+            }
+            return monthRequests.get(key);
+        };
+        const [[entriesT_all, entriesH_all, entriesP_all], rainMonthData, yearMonthData, archiveData, rainYears] = await Promise.all([
+            Promise.all(SENSOR_CHANNELS.map(loadSensor)),
+            Promise.all(rainMonthInfos.map(loadMonth)),
+            Promise.all(yearMonthInfos.map(loadMonth)),
+            archiveYear ? Promise.all(monthNames.map(monthName => loadMonth({ year: archiveYear, monthName }))) : [],
+            readOrEmpty(fetchOnce(`${rainBase}/Regenmesser.json`, '?shallow=true'), 'Regenarchiv')
+        ]);
+        if (sequence !== fetchSequence) return;
+        showRainYears(rainYears, now.getFullYear(), rainPeriodValue);
+
+        const entriesT = entriesT_all.filter(e => e.date >= tempPeriod.start && e.date <= tempPeriod.end);
+        const entriesH = entriesH_all.filter(e => e.date >= tempPeriod.start && e.date <= tempPeriod.end);
+        const entriesHChart = entriesH_all.filter(e => e.date >= humidityPeriod.start && e.date <= humidityPeriod.end);
+        const entriesP = entriesP_all.filter(e => e.date >= pressurePeriod.start && e.date <= pressurePeriod.end);
+        const entriesPChart = entriesP_all.filter(e => e.date >= pressurePeriod.start && e.date <= pressurePeriod.end).map(e => ({ date: e.date, value: e.value + PRES_OFFSET }));
+
+        const entriesR_current = parseRainEntries(rainMonthData[0]);
+        // Jahr: alle Monatsdateien hintereinander; buildMonthSeries erkennt den Zählerreset am Monatsanfang.
+        const entriesR_selected = archiveYear ? archiveData.flatMap(parseRainEntries)
+            : rainPeriodValue === 'prevMonth' ? parseRainEntries(rainMonthData[1])
+            : rainPeriodValue === 'year' ? yearMonthData.flatMap(md => parseRainEntries(md))
+            : entriesR_current;
+        const prevMonthStats = rainMonthData
+            .slice(1)
+            .map((monthData, idx) => {
+                const entries = parseRainEntries(monthData);
+                const amount = getCorrectedMonthAmount(entries);
+                if (amount === null) return null;
+                return { label: rainMonthInfos[idx + 1].monthName, amount };
+            })
+            .filter(Boolean)
+            .reverse();
+
+        const yearRainFromMonths = yearMonthData.reduce((sum, monthData) => {
+            const entries = parseRainEntries(monthData);
+            const amount = getCorrectedMonthAmount(entries);
+            return sum + (amount === null ? 0 : amount);
+        }, 0);
+        const weekRainFromMonths = getWeekRainAmount(yearMonthData.flatMap(md => parseRainEntries(md)), now);
+
+        updateUI(entriesT, entriesH, entriesHChart, entriesP, entriesPChart, entriesR_current, entriesR_selected, rainPeriod.start, rainPeriod.end, tempPeriod.chartHours, humidityPeriod.chartHours, rainPeriod.chartHours, pressurePeriod.chartHours, archiveYear ? 'year' : rainPeriodValue, prevMonthStats, yearRainFromMonths, entriesP_all, weekRainFromMonths);
+        sparkSource = { temp: entriesT_all, hum: entriesH_all, pres: entriesP_all };
+        renderSparklines();
+        linkCursors();
+        await loadExtras(now, sensorSources);
+        const nowText = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        if (warnings.size) setDataStatus('error', `Nicht verfügbar: ${[...warnings].join(', ')}`);
+        else setDataStatus('ok', `Stand ${nowText} Uhr · aktualisiert jede Minute`);
+    } catch (e) {
+        console.error("Fehler:", e);
+        if (sequence === fetchSequence) setDataStatus('error', 'Daten konnten nicht geladen werden');
+    } finally {
+        if (sequence === fetchSequence) {
+            if (!initialLoadDone) setControlsDisabled(false);
+            initialLoadDone = true;
+        }
+    }
+}
+
+    function updateUI(entriesT, entriesH, entriesHChart, entriesP, entriesPChart, entriesRCurrent, entriesRSelected, rainRangeStart, rainRangeEnd, hours, humidityHoursPeriod, rainChartHours, pressureChartHours, rainPeriodValue, prevMonthStats, yearRainFromMonths, entriesPAll, weekRainFromMonths) {
+    const now = new Date();
+    const currentMonthName = monthNames[now.getMonth()];
+
+    if (entriesT.length > 0) {
+        let lastT = entriesT[entriesT.length-1].value;
+        setValueWithFlash('curr-temp', lastT.toFixed(1));
+        const tempDisplayEl = document.getElementById('temp-display');
+        tempDisplayEl.style.color = getTempColor(lastT);
+        applyDynamicCardTheme('card-temp', 'temp-display');
+        const iconTempEl = document.getElementById('icon-temp');
+        iconTempEl.style.color = getComputedStyle(tempDisplayEl).color;
+        const minTempEntry = entriesT.reduce((min, e) => (e.value < min.value ? e : min), entriesT[0]);
+        setValueWithFlash('min-temp-val', minTempEntry.value.toFixed(1));
+        const minTempTime = minTempEntry.date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        document.getElementById('min-temp-time').textContent = `um ${minTempTime} Uhr`;
+        const maxTempEntry = entriesT.reduce((max, e) => (e.value > max.value ? e : max), entriesT[0]);
+        setValueWithFlash('max-temp-val', maxTempEntry.value.toFixed(1));
+        document.getElementById('max-temp-time').textContent = `um ${maxTempEntry.date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
+        document.getElementById('frost-alarm').style.display = lastT <= 3 ? 'flex' : 'none';
+        document.getElementById('frost-banner').style.display = lastT <= 3 ? 'block' : 'none';
+        document.getElementById('frost-banner-temp').innerText = lastT.toFixed(1);
+    } else {
+        ['curr-temp', 'min-temp-val', 'max-temp-val', 'min-temp-time', 'max-temp-time', 'curr-temp-dew'].forEach(id => setValueWithFlash(id, '--'));
+        document.getElementById('frost-alarm').style.display = 'none';
+        document.getElementById('frost-banner').style.display = 'none';
+    }
+    renderMainChart(entriesT, hours);
+    if (entriesH.length > 0) {
+        let lastH = entriesH[entriesH.length-1].value;
+        const humDisplayEl = document.getElementById('hum-display');
+        const humColor = scaleColorAt(HUMIDITY_SCALE, lastH) || getHumidityColor(lastH);
+        humDisplayEl.style.color = humColor;
+        humDisplayEl.style.backgroundImage = 'none';
+        humDisplayEl.style.webkitBackgroundClip = 'border-box';
+        humDisplayEl.style.backgroundClip = 'border-box';
+        humDisplayEl.style.webkitTextFillColor = '';
+        // accent-text setzt die Farbe mit !important und würde die Skalenfarbe überdecken.
+        humDisplayEl.classList.remove('accent-text', 'status-good', 'status-warn', 'status-crit');
+        applyDynamicCardTheme('card-hum', 'hum-display');
+        setValueWithFlash('curr-hum', lastH.toFixed(0));
+    } else setValueWithFlash('curr-hum', '--');
+    renderHumidityChart(entriesHChart, humidityHoursPeriod);
+    if (entriesH.length > 0 && entriesT.length > 0) {
+        const humidityBySource = {
+            history: entriesH.filter(e => e.source === 'history'),
+            test: entriesH.filter(e => e.source === 'test')
+        };
+        if (charts.mainChart) {
+            charts.mainChart.dewValues = chartGrids.temp.map(entry => {
+                if (entry.value === null) return NaN;
+                const humidityEntry = findNearestHumidity(entry, humidityBySource[entry.source]);
+                return humidityEntry ? calculateDewPoint(entry.value, humidityEntry.value) : NaN;
+            });
+            charts.mainChart.update('none');
+        }
+
+        const lastTempEntry = entriesT[entriesT.length - 1];
+        // Für die aktuelle Karte darf der letzte passende Feuchtewert bis zu 15 Minuten alt sein.
+        // Die Diagrammwerte bleiben weiterhin auf 5 Minuten begrenzt.
+        const currentHumidityEntry = findNearestHumidity(lastTempEntry, humidityBySource[lastTempEntry.source], 15 * 60 * 1000);
+        if (currentHumidityEntry) {
+            const dewPoint = calculateDewPoint(lastTempEntry.value, currentHumidityEntry.value);
+            const dewValueEl = document.getElementById('curr-temp-dew');
+            if (Number.isFinite(dewPoint)) {
+                setValueWithFlash(dewValueEl, dewPoint.toFixed(1));
+                dewValueEl.style.color = getTempColor(dewPoint);
+            } else {
+                setValueWithFlash(dewValueEl, '--');
+                dewValueEl.style.color = '';
+            }
+        } else setValueWithFlash('curr-temp-dew', '--');
+    } else setValueWithFlash('curr-temp-dew', '--');
+    if (entriesP.length > 0) {
+        let lastP = entriesP[entriesP.length-1].value + PRES_OFFSET;
+        setValueWithFlash('curr-pres', lastP.toFixed(0));
+        const trendArrowEl = document.getElementById('pres-trend-arrow');
+        // Tendenz über die letzten 3 Stunden, unabhängig vom gewählten Zeitraum.
+        const trendStart = new Date(entriesPAll[entriesPAll.length - 1].date.getTime() - 3 * 3600000);
+        const trendEntries = entriesPAll.filter(e => e.date >= trendStart);
+        if (trendEntries.length > 5) {
+            const firstP = trendEntries[0];
+            const lastPEntry = trendEntries[trendEntries.length - 1];
+            const diff = lastPEntry.value - firstP.value;
+            const elapsedHours = (lastPEntry.date - firstP.date) / 3600000;
+            const ratePerHour = elapsedHours > 0 ? (diff / elapsedHours) : 0;
+            setValueWithFlash('pres-rate-val', (ratePerHour > 0 ? "+" : "") + ratePerHour.toFixed(2) + " hPa/h");
+            applyStatusClass(document.getElementById('pres-rate-val'), getPressureRateDirectionStatus(ratePerHour));
+            // Der Pfeil folgt dem angezeigten Wert (zwei Nachkommastellen): Minus = fallend, Plus = steigend, 0,00 = gleichbleibend.
+            const shownRate = Math.round(ratePerHour * 100);
+            if (shownRate > 0) {
+                trendArrowEl.innerText = '↗';
+                trendArrowEl.className = 'pres-trend-arrow up';
+            } else if (shownRate < 0) {
+                trendArrowEl.innerText = '↘';
+                trendArrowEl.className = 'pres-trend-arrow down';
+            } else {
+                trendArrowEl.innerText = '→';
+                trendArrowEl.className = 'pres-trend-arrow flat';
+            }
+        } else {
+            setValueWithFlash('pres-rate-val', '--');
+            trendArrowEl.innerText = '→';
+            trendArrowEl.className = 'pres-trend-arrow flat';
+            applyStatusClass(document.getElementById('pres-rate-val'), 'good');
+        }
+    } else {
+        setValueWithFlash('curr-pres', '--');
+        setValueWithFlash('pres-rate-val', '--');
+        document.getElementById('pres-trend-arrow').textContent = '→';
+    }
+    renderPressureChart(entriesPChart, pressureChartHours);
+
+    updatePreviousMonthsUI(prevMonthStats);
+
+    // Monats-/Jahreswerte bleiben immer aus dem aktuellen Monat.
+    if (entriesRCurrent.length > 0) {
+        const currentMonthSeries = buildMonthSeries(entriesRCurrent);
+        const lastRCurrent = entriesRCurrent[entriesRCurrent.length - 1];
+        const korrigiertMonat = currentMonthSeries.length > 0 ? currentMonthSeries[currentMonthSeries.length - 1].value : 0;
+
+        setValueWithFlash('day-rain', Math.max(0, lastRCurrent.tag).toFixed(1));
+        setValueWithFlash('curr-rain', korrigiertMonat.toFixed(1));
+        setValueWithFlash('week-rain', weekRainFromMonths.toFixed(1));
+    } else {
+        setValueWithFlash('day-rain', '0.0');
+        setValueWithFlash('curr-rain', '0.0');
+        setValueWithFlash('week-rain', weekRainFromMonths.toFixed(1));
+    }
+
+    const selectedMonthSeries = entriesRSelected.length > 0 ? buildMonthSeries(entriesRSelected) : [];
+    const selectedMonthTotal = selectedMonthSeries.length > 0 ? selectedMonthSeries[selectedMonthSeries.length - 1].value : 0;
+    // Norm: bei "Jahr" die Summe der Monatsnormen bis einschließlich aktuellem Monat.
+    // Nur Monate mit Messdaten zählen, sonst wird die Norm für Zeiten vor Inbetriebnahme mitgerechnet.
+    const yearMonthsWithData = new Set(entriesRSelected.map(e => e.date.getMonth()));
+    const normMonthVal = rainPeriodValue === 'year'
+        ? MONTHLY_RAIN_NORMAL_MM.filter((_, k) => yearMonthsWithData.has(k))
+            .reduce((sum, v) => sum + v, 0)
+        : MONTHLY_RAIN_NORMAL_MM[rainPeriodValue === 'prevMonth' ? (now.getMonth() + 11) % 12 : now.getMonth()] || 0;
+    const normPercent = normMonthVal > 0 ? (selectedMonthTotal / normMonthVal) * 100 : 0;
+    document.getElementById('rain-norm-val').innerText = normMonthVal > 0
+        ? `${selectedMonthTotal.toFixed(1)} / ${normMonthVal.toFixed(1)} l/m² (${normPercent.toFixed(0)}%)`
+        : `${selectedMonthTotal.toFixed(1)} l/m²`;
+
+    // Chart/Rate folgen dem gewählten Dropdown-Zeitraum (inkl. Vormonat).
+    if (entriesRSelected.length > 0) {
+        const korrigierteEntries = buildMonthSeries(entriesRSelected);
+        const rainFilter = korrigierteEntries.filter(e => e.date >= rainRangeStart && e.date <= rainRangeEnd);
+        // Der letzte Messwert vor Beginn des Zeitraums ist der Ausgangspunkt, sonst geht ein Anstieg am Anfang verloren.
+        const rainAnchor = korrigierteEntries.filter(e => e.date < rainRangeStart).at(-1);
+        const rainMeta = analyzeRainTimeline(rainAnchor ? [rainAnchor, ...rainFilter] : rainFilter);
+
+        setValueWithFlash('ctrl-rain-rate', rainMeta.currentRainRate.toFixed(1));
+        const peakEl = document.getElementById('rain-peak-val');
+        setValueWithFlash(peakEl, rainMeta.maxRate.toFixed(1));
+        peakEl.style.color = getRainRateColor(rainMeta.maxRate); // gleiche Farbe wie der Balken im Diagramm
+
+        const peakTimeEl = document.getElementById('rain-peak-time-val');
+        peakTimeEl.innerText = rainMeta.maxRateTime
+            ? formatDateTimeShort(rainMeta.maxRateTime)
+            : '--';
+        peakTimeEl.style.color = rainMeta.maxRateTime
+            ? getRainRateColor(rainMeta.maxRate)
+            : 'var(--text-main)';
+
+        document.getElementById('rain-range-sum-val').innerText = `${rainMeta.rangeSum.toFixed(1)} l/m²`;
+
+        const eventEl = document.getElementById('rain-event-val');
+        eventEl.innerText = rainMeta.latestEventStart
+            ? `${formatDateTimeShort(rainMeta.latestEventStart)} - ${formatDateTimeShort(rainMeta.latestEventEnd)}`
+            : 'Kein Regenereignis';
+
+        if (rainMeta.lastRainTime) {
+            const diffHours = (rainRangeEnd - rainMeta.lastRainTime) / 3600000;
+            document.getElementById('rain-last-val').innerText = "Zuletzt geregnet vor " + diffHours.toFixed(1) + " Stunden";
+        } else {
+            document.getElementById('rain-last-val').innerText = "Kein Regen im Zeitraum";
+        }
+        renderRainChart(korrigierteEntries, rainChartHours, rainRangeStart, rainRangeEnd, rainPeriodValue === 'year');
+    } else {
+        setValueWithFlash('ctrl-rain-rate', '0.0');
+        setValueWithFlash('rain-peak-val', '0.0');
+        const peakTimeEl = document.getElementById('rain-peak-time-val');
+        peakTimeEl.innerText = '--';
+        peakTimeEl.style.color = 'var(--text-main)';
+        document.getElementById('rain-range-sum-val').innerText = '0.0 l/m²';
+        document.getElementById('rain-event-val').innerText = 'Kein Regenereignis';
+        const fallbackPeriod = rainPeriodValue === 'year' ? 'diesem Jahr'
+            : `im ${rainPeriodValue === 'prevMonth' ? monthNames[(now.getMonth() + 11) % 12] : currentMonthName}`;
+        document.getElementById('rain-last-val').innerText = `Noch kein Regen ${fallbackPeriod}`;
+        renderRainChart([], rainChartHours, rainRangeStart, rainRangeEnd, rainPeriodValue === 'year');
+    }
+}
+
+const crosshairPlugin = {
+    id: 'crosshair',
+    afterDatasetsDraw(chart) {
+        if (chart.canvas.id === 'rainChart') return;
+        if (chart.tooltip?._active?.length) {
+            const { ctx, chartArea: { top, bottom } } = chart;
+            const xPos = chart.tooltip._active[0].element.x;
+            ctx.save(); ctx.beginPath(); ctx.moveTo(xPos, top); ctx.lineTo(xPos, bottom);
+            ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)'; ctx.setLineDash([5, 5]); ctx.stroke(); ctx.restore();
+        }
+    }
+};
+
+// Hilfsfunktionen für die Min/Max-Beschriftung: Die Beschriftung wird so platziert, dass sie die Kurve nie berührt.
+function segmentHitsRect(x1, y1, x2, y2, left, top, right, bottom) {
+    let t0 = 0, t1 = 1;
+    const dx = x2 - x1, dy = y2 - y1;
+    const p = [-dx, dx, -dy, dy];
+    const q = [x1 - left, right - x1, y1 - top, bottom - y1];
+    for (let i = 0; i < 4; i++) {
+        if (p[i] === 0) {
+            if (q[i] < 0) return false;
+        } else {
+            const r = q[i] / p[i];
+            if (p[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+            else { if (r < t0) return false; if (r < t1) t1 = r; }
+        }
+    }
+    return true;
+}
+
+// Linienstücke der Kurve in Pixeln (nur zwischen benachbarten, gültigen Messpunkten).
+function curveSegments(chart) {
+    const meta = chart.getDatasetMeta(0);
+    const values = chart.data.datasets[0].data;
+    const points = meta.data.map((el, i) => (values[i]?.y != null && el && Number.isFinite(el.x) && Number.isFinite(el.y)) ? { x: el.x, y: el.y } : null);
+    const segments = [];
+    for (let i = 0; i < points.length; i++) {
+        if (!points[i]) continue;
+        if (points[i - 1]) segments.push([points[i - 1].x, points[i - 1].y, points[i].x, points[i].y]);
+        else segments.push([points[i].x, points[i].y, points[i].x, points[i].y]);
+    }
+    return segments;
+}
+
+// Sucht für eine Beschriftung (Breite w, Höhe h) einen freien Platz an der Min-/Max-Linie py:
+// zuerst außen (Max über der Linie, Min unter der Linie), dann innen. Von der Mitte aus nach links und rechts.
+// Der Platz darf weder die Kurve noch bereits platzierte Beschriftungen berühren.
+function findLabelSpot(area, segments, taken, py, w, h, preferAbove) {
+    const margin = 3, gap = 3;
+    const sides = preferAbove ? ['above', 'below'] : ['below', 'above'];
+    const minCx = area.left + w / 2 + 2, maxCx = area.right - w / 2 - 2;
+    const centre = (area.left + area.right) / 2;
+    const stepPx = Math.max(8, w / 3);
+    const xs = [centre];
+    for (let d = stepPx; centre - d >= minCx || centre + d <= maxCx; d += stepPx) {
+        if (centre - d >= minCx) xs.push(centre - d);
+        if (centre + d <= maxCx) xs.push(centre + d);
+    }
+    let best = null;
+    for (const side of sides) {
+        const top = side === 'above' ? py - gap - h : py + gap;
+        if (top < area.top || top + h > area.bottom) continue;
+        for (const cx of xs) {
+            const box = { left: cx - w / 2, top, right: cx + w / 2, bottom: top + h };
+            let hits = 0;
+            for (const sg of segments) {
+                if (segmentHitsRect(sg[0], sg[1], sg[2], sg[3], box.left - margin, box.top - margin, box.right + margin, box.bottom + margin)) hits++;
+            }
+            for (const t of taken) {
+                if (box.left < t.right + margin && box.right > t.left - margin && box.top < t.bottom + margin && box.bottom > t.top - margin) hits += 1000;
+            }
+            if (hits === 0) return { box, hits };
+            if (!best || hits < best.hits) best = { box, hits };
+        }
+    }
+    return best;
+}
+
+const minMaxPlugin = {
+    id: 'minMaxPlugin',
+    afterDatasetsDraw(chart) {
+        const chartId = chart.canvas.id;
+        if (chartId !== 'mainChart' && chartId !== 'pressureChart' && chartId !== 'humidityChart') return;
+        const { ctx, chartArea: { left, right, width }, scales: { y }, data } = chart;
+        const dataset = data.datasets[0].data.map(p => p.y).filter(v => v != null);
+        if (!dataset || !dataset.length) return;
+        const minVal = dataset.reduce((min, value) => Math.min(min, value), Infinity);
+        const maxVal = dataset.reduce((max, value) => Math.max(max, value), -Infinity);
+        const unit = chartId === 'pressureChart' ? ' hPa' : (chartId === 'humidityChart' ? '%' : '°');
+        const maxColor = '#ef5350';
+        const minColor = '#64b5f6';
+
+        const segments = curveSegments(chart);
+        const taken = [];
+        chart._minMaxBoxes = [];
+        const draw = (val, color, isMax) => {
+            const py = y.getPixelForValue(val);
+            const text = val.toFixed(1) + unit;
+            ctx.save();
+            ctx.beginPath(); ctx.setLineDash([5, 5]); ctx.strokeStyle = color + '44'; ctx.moveTo(left, py); ctx.lineTo(right, py); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+            const w = ctx.measureText(text).width + 8, h = 15;
+            const spot = findLabelSpot(chart.chartArea, segments, taken, py, w, h, isMax);
+            if (spot) {
+                const b = spot.box;
+                taken.push(b);
+                chart._minMaxBoxes.push({ box: b, hits: spot.hits, isMax });
+                ctx.fillStyle = 'rgba(18, 27, 36, 0.72)';
+                ctx.fillRect(b.left, b.top, b.right - b.left, b.bottom - b.top);
+                ctx.fillStyle = color;
+                ctx.fillText(text, (b.left + b.right) / 2, b.bottom - 4);
+            }
+            ctx.restore();
+        };
+        draw(maxVal, maxColor, true); draw(minVal, minColor, false);
+    }
+};
+
+
+// Datenreduktion ab 7 Tagen: je Zeitfenster bleiben der kleinste und der größte Messwert mit ihrer echten Messzeit.
+function reduceEntries(ent, period) {
+    if (!ent.length || !period) return ent;
+    const start = period.start.getTime() > 0 ? period.start.getTime() : ent[0].date.getTime();
+    const spanHours = (period.end - start) / 3600000;
+    if (spanHours < 48) return ent;
+    const bucketHours = spanHours <= 170 ? 1 : spanHours <= 338 ? 2 : spanHours <= 750 ? 4 : spanHours / 200;
+    const size = bucketHours * 3600000;
+    const result = [];
+    let key = null, min = null, max = null;
+    const flush = () => {
+        if (!min) return;
+        if (min === max) result.push(min);
+        else result.push(...[min, max].sort((a, b) => a.date - b.date));
+    };
+    for (const entry of ent) {
+        const k = Math.floor(entry.date.getTime() / size);
+        if (k !== key) { flush(); key = k; min = max = entry; continue; }
+        if (entry.value < min.value) min = entry;
+        if (entry.value > max.value) max = entry;
+    }
+    flush();
+    const last = ent[ent.length - 1];
+    if (result[result.length - 1] !== last) result.push(last);
+    return result;
+}
+
+// Längste Lücke zwischen zwei Punkten, über die noch eine Linie gezogen wird.
+function maxLineGap(period) {
+    const span = period ? period.end - period.start : 0;
+    return Math.max(3600000, Math.min(span, 400 * 86400000) / 40);
+}
+
+const pad2 = n => String(n).padStart(2, '0');
+
+// Echte Zeitachse: Punkte stehen an ihrer Messzeit. Bis 24 Std eine Beschriftung je voller Stunde, darüber je Tag.
+function timeAxis(ent, period) {
+    const first = ent[0]?.date.getTime();
+    const min = period && period.start.getTime() > 0 ? period.start.getTime() : first;
+    const max = period ? period.end.getTime() : ent[ent.length - 1]?.date.getTime();
+    const hourly = max - min <= 25 * 3600000;
+    // Auf schmalen Bildschirmen bei mehr als 6 Stunden nur die Stundenzahl, damit alle Beschriftungen nebeneinander passen.
+    const compact = isNarrowScreen() && max - min > 6 * 3600000;
+    return {
+        type: 'linear',
+        min, max,
+        grid: { display: false },
+        afterBuildTicks: axis => {
+            const ticks = [];
+            const t = new Date(axis.min);
+            if (hourly) {
+                t.setMinutes(0, 0, 0);
+                // In festen Stundenschritten: bei der Zeitumstellung fehlt 02:00 (Frühjahr) bzw. steht es zweimal da (Herbst).
+                for (let ms = t.getTime(); ms <= axis.max; ms += 3600000) if (ms >= axis.min) ticks.push({ value: ms });
+            } else {
+                t.setHours(0, 0, 0, 0);
+                if (t.getTime() < axis.min) t.setDate(t.getDate() + 1);
+                const step = dayTickStep(Math.ceil((axis.max - axis.min) / 86400000));
+                for (; t.getTime() <= axis.max; t.setDate(t.getDate() + step)) ticks.push({ value: t.getTime() });
+            }
+            if (ticks.length) axis.ticks = ticks;
+        },
+        ticks: {
+            color: CHART_TEXT_COLOR,
+            autoSkip: false,
+            maxRotation: 0,
+            callback: function (value, index, ticks) {
+                // Ist die Achse zu schmal für alle Stunden, wird nur jede zweite (dritte ...) beschriftet.
+                const room = (compact ? 26 : 38) * ticks.length;
+                if (hourly && index % Math.max(1, Math.ceil(room / this.width))) return '';
+                const d = new Date(value);
+                return hourly ? pad2(d.getHours()) + (compact ? '' : ':00') : `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.`;
+            }
+        }
+    };
+}
+
+// Tooltip-Überschrift: die genaue Messzeit.
+function exactTimeTitle(items) {
+    if (!items.length) return '';
+    const d = new Date(items[0].parsed.x);
+    return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}. ${pad2(d.getHours())}:${pad2(d.getMinutes())} Uhr`;
+}
+
+// y-Achse mit höchstens einer Nachkommastelle, mindestens 0,6 Spanne, damit keine Beschriftung doppelt erscheint.
+function oneDecimalAxis(ent, unit, color) {
+    const values = ent.map(e => e.value);
+    const low = values.reduce((a, b) => Math.min(a, b), Infinity);
+    const high = values.reduce((a, b) => Math.max(a, b), -Infinity);
+    const narrow = values.length && high - low < 0.6;
+    return {
+        suggestedMin: narrow ? (low + high) / 2 - 0.3 : undefined,
+        suggestedMax: narrow ? (low + high) / 2 + 0.3 : undefined,
+        grid: { color: CHART_GRID_COLOR },
+        ticks: {
+            color, precision: 1,
+            // Am Handy ohne die lange Einheit hPa, damit unten alle Stunden Platz haben.
+            callback: v => `${v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}${isNarrowScreen() && unit === 'hPa' ? '' : ' ' + unit}`
+        }
+    };
+}
+
+const chartPoints = ent => ent.map(e => ({ x: e.date.getTime(), y: e.value }));
+
+// Hebt den letzten Messpunkt eines Verlaufs hervor.
+function latestPointStyle(count, borderColor) {
+    const isLatest = ctx => ctx.dataIndex === count - 1;
+    return {
+        pointRadius: ctx => isLatest(ctx) ? 3.5 : 0,
+        pointHoverRadius: ctx => isLatest(ctx) ? 5 : 3,
+        pointBackgroundColor: ctx => isLatest(ctx) ? '#f8fafc' : 'transparent',
+        pointBorderColor: ctx => isLatest(ctx) ? borderColor : 'transparent',
+        pointBorderWidth: ctx => isLatest(ctx) ? 2 : 0
+    };
+}
+
+// Fester Farbverlauf über die Temperaturskala. Dieselbe Farbe steht immer für dieselbe Temperatur,
+// unabhängig vom aktuellen Wertebereich. Die Stützpunkte entsprechen den Farben der Kopfkarte.
+const TEMP_SCALE = [
+    { t: -10, color: '#ba68c8' },
+    { t: 0, color: '#64b5f6' },
+    { t: 10, color: '#26a69a' },
+    { t: 20, color: '#fff176' },
+    { t: 30, color: '#ffb74d' },
+    { t: 40, color: '#ef5350' }
+];
+
+// Gleiches Prinzip für die Feuchte: trocken warm (Orange), ausgewogen Türkis, feucht kühl (Blau bis Rot), fest auf 0–100 %.
+const HUMIDITY_SCALE = [
+    { t: 0, color: '#ffb74d' },
+    { t: 25, color: '#fff176' },
+    { t: 50, color: '#26a69a' },
+    { t: 75, color: '#64b5f6' },
+    { t: 100, color: '#ef5350' }
+];
+
+function scaleLineGradient(scale) {
+    return function(c) {
+        const { ctx, chartArea, scales } = c.chart;
+        if (!chartArea || !scales.y) return scale[Math.floor(scale.length / 2)].color;
+        const y = scales.y;
+        const bottom = y.getPixelForValue(scale[0].t);
+        const top = y.getPixelForValue(scale[scale.length - 1].t);
+        const gradient = ctx.createLinearGradient(0, bottom, 0, top);
+        for (const stop of scale) {
+            gradient.addColorStop((y.getPixelForValue(stop.t) - bottom) / (top - bottom), stop.color);
+        }
+        return gradient;
+    };
+}
+const temperatureLineGradient = scaleLineGradient(TEMP_SCALE);
+const humidityLineGradient = scaleLineGradient(HUMIDITY_SCALE);
+
+function renderMainChart(ent, hrs) {
+    ent = reduceEntries(ent, periodBounds.temp);
+    chartGrids.temp = ent;
+    const ctx = document.getElementById('mainChart').getContext('2d');
+    if (charts['mainChart']) charts['mainChart'].destroy();
+    charts['mainChart'] = new Chart(ctx, {
+        type: 'line',
+        data: {
+            datasets: [{
+                label: 'Temp', data: chartPoints(ent), fill: true,
+                ...latestPointStyle(ent.length, '#22c55e'),
+                tension: 0.4,
+                spanGaps: maxLineGap(periodBounds.temp),
+                borderColor: temperatureLineGradient, backgroundColor: (c) => {
+                    const { ctx, chartArea } = c.chart;
+                    if (!chartArea) return null;
+                    const gradient = ctx.createLinearGradient(0, chartArea.bottom, 0, chartArea.top);
+                    gradient.addColorStop(0, 'rgba(38, 166, 154, 0.00)');
+                    gradient.addColorStop(0.35, 'rgba(38, 166, 154, 0.20)');
+                    gradient.addColorStop(0.72, 'rgba(45, 212, 191, 0.26)');
+                    gradient.addColorStop(1, 'rgba(125, 211, 252, 0.34)');
+                    return gradient;
+                }
+            }]
+        },
+        options: { 
+            responsive: true, maintainAspectRatio: false, animation: false, 
+            plugins: { legend: { display: false }, tooltip: { callbacks: { title: exactTimeTitle, label: c => `Temp: ${c.parsed.y.toFixed(1)} °C` } } },
+            scales: {
+                y: oneDecimalAxis(ent, '°C', tickCtx => scaleColorAt(TEMP_SCALE, tickCtx.tick?.value) || CHART_TEXT_COLOR),
+                x: timeAxis(ent, periodBounds.temp)
+            }
+        },
+        plugins: [minMaxPlugin, crosshairPlugin, dewRiskZones]
+    });
+}
+
+function renderHumidityChart(ent, hrs) {
+    const ctx = document.getElementById('humidityChart').getContext('2d');
+    if (charts['humidityChart']) charts['humidityChart'].destroy();
+    ent = reduceEntries(ent, periodBounds.hum);
+    chartGrids.hum = ent;
+    const humidityValues = ent
+        .map(entry => entry.value)
+        .filter(value => value !== null && Number.isFinite(value));
+    let humidityMin = 0;
+    let humidityMax = 100;
+    let step = 10;
+    if (humidityValues.length > 0) {
+        // Autoscale: Achse folgt dem tatsächlichen Wertebereich (Messwerte werden nie abgeschnitten), Grenzen auf runde Schritte, 0 bis 100 %.
+        const dataMin = humidityValues.reduce((min, value) => Math.min(min, value), Infinity);
+        const dataMax = humidityValues.reduce((max, value) => Math.max(max, value), -Infinity);
+        const padding = Math.max(3, (dataMax - dataMin) * 0.1);
+        let low = dataMin - padding;
+        let high = dataMax + padding;
+        // Mindestspanne 10 %, damit kleine Schwankungen nicht übertrieben dargestellt werden.
+        if (high - low < 10) {
+            const middle = (low + high) / 2;
+            low = middle - 5;
+            high = middle + 5;
+        }
+        // Schrittweite so wählen, dass höchstens etwa sieben runde Beschriftungen entstehen.
+        step = [1, 2, 5, 10, 20].find(s => (high - low) / s <= 7) || 20;
+        humidityMin = Math.max(0, Math.floor(low / step) * step);
+        humidityMax = Math.min(100, Math.ceil(high / step) * step);
+        // Nach dem Begrenzen auf 0 bis 100 % bleibt mindestens eine Achsenspanne von zwei Schritten.
+        if (humidityMax - humidityMin < step * 2) {
+            if (humidityMin === 0) humidityMax = Math.min(100, step * 2);
+            else humidityMin = Math.max(0, humidityMax - step * 2);
+        }
+    }
+    charts['humidityChart'] = new Chart(ctx, {
+        type: 'line',
+        data: {
+            datasets: [{
+                label: 'Feuchte', data: chartPoints(ent), fill: true,
+                ...latestPointStyle(ent.length, '#2dd4bf'),
+                tension: 0.35,
+                spanGaps: maxLineGap(periodBounds.hum),
+                borderColor: humidityLineGradient, backgroundColor: (c) => {
+                    const { ctx, chartArea } = c.chart;
+                    if (!chartArea) return null;
+                    const gradient = ctx.createLinearGradient(0, chartArea.bottom, 0, chartArea.top);
+                    gradient.addColorStop(0, 'rgba(45, 212, 191, 0.00)');
+                    gradient.addColorStop(0.36, 'rgba(45, 212, 191, 0.18)');
+                    gradient.addColorStop(0.72, 'rgba(94, 234, 212, 0.25)');
+                    gradient.addColorStop(1, 'rgba(204, 251, 241, 0.34)');
+                    return gradient;
+                }
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: {
+                    min: humidityMin,
+                    max: humidityMax,
+                    ticks: { color: tickCtx => scaleColorAt(HUMIDITY_SCALE, tickCtx.tick?.value) || CHART_TEXT_COLOR, stepSize: step, precision: 0, callback: v => `${v} %` },
+                    grid: { color: CHART_GRID_COLOR }
+                },
+                x: timeAxis(ent, periodBounds.hum)
+            }
+        },
+        plugins: [minMaxPlugin, crosshairPlugin]
+    });
+}
+
+// Zeitabschnitte für die Niederschlagsbalken: bis 24 Std stündlich, darüber Kalendertage in lokaler Zeit.
+function getRainBuckets(start, end, monthly) {
+    const spanHours = (end - start) / 3600000;
+    const buckets = [];
+
+    if (monthly) {
+        // Jahresübersicht: ein Balken pro Kalendermonat.
+        const startDate = new Date(start);
+        const month = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
+        while (month.getTime() < end) {
+            const next = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+            buckets.push({
+                from: month.getTime(),
+                to: next.getTime(),
+                label: monthNames[month.getMonth()].slice(0, 3),
+                monthIndex: month.getMonth()
+            });
+            month.setTime(next.getTime());
+        }
+        return buckets;
+    }
+
+    if (spanHours > 24) {
+        const day = new Date(start);
+        day.setHours(0, 0, 0, 0);
+        while (day.getTime() < end) {
+            const next = new Date(day);
+            next.setDate(next.getDate() + 1);
+            buckets.push({
+                from: day.getTime(),
+                to: next.getTime(),
+                label: `${day.getDate().toString().padStart(2, '0')}.${(day.getMonth() + 1).toString().padStart(2, '0')}.`
+            });
+            day.setTime(next.getTime());
+        }
+        return buckets;
+    }
+
+    const hour = new Date(start);
+    hour.setMinutes(0, 0, 0);
+    for (let t = hour.getTime(); t < end; t += 3600000) {
+        buckets.push({
+            from: t,
+            to: t + 3600000,
+            label: `${new Date(t).getHours().toString().padStart(2, '0')}:00 Uhr`
+        });
+    }
+    return buckets;
+}
+
+// monthly: Jahresansicht mit einem Balken pro Kalendermonat (unabhängig von der Länge des Zeitraums).
+function renderRainChart(ent, hrs, rangeStart, rangeEnd, monthly = false) {
+    const ctx = document.getElementById('rainChart').getContext('2d');
+    if (charts['rainChart']) charts['rainChart'].destroy();
+
+    const start = rangeStart.getTime();
+    const end = rangeEnd.getTime();
+
+    // Gesamtstand zum Zeitpunkt t: letzter bekannter Messwert bis t.
+    const totalAt = t => {
+        let lo = 0, hi = ent.length - 1, found = -1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (ent[mid].date.getTime() <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
+        }
+        return found >= 0 ? ent[found].value : 0;
+    };
+    // Höchste Regenrate (mm/h) im Balken, gerechnet wie die Karte "Max. Regenrate": Änderung von Messpunkt zu Messpunkt geteilt durch die Zeit.
+    const firstIndexFrom = t => {
+        let lo = 0, hi = ent.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (ent[mid].date.getTime() < t) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    };
+    const peakSampleRate = (from, to) => {
+        let peak = 0;
+        for (let k = Math.max(1, firstIndexFrom(from)); k < ent.length && ent[k].date.getTime() < to; k++) {
+            const hours = (ent[k].date - ent[k - 1].date) / 3600000;
+            // Messpunkte unter einer Minute (Doppelmeldungen, Zeitstempel-Rundung) würden die Rate stark überhöhen; sie werden übersprungen.
+            if (!(hours >= 1 / 60)) continue;
+            const diff = ent[k].value - ent[k - 1].value;
+            if (diff > 0) peak = Math.max(peak, diff / hours);
+        }
+        return peak;
+    };
+
+    const labels = [];
+    const amounts = [];
+    const colors = [];
+    const rates = [];
+    const normCumulative = [];
+    let normRunning = 0;
+    const buckets = getRainBuckets(start, end, monthly);
+    const monthlyBars = monthly;
+    const dailyBars = !monthly && end - start > 24 * 3600000;
+    const dayStep = dayTickStep(buckets.length);
+    const hourStep = hourTickStep(hrs);
+    for (const bucket of buckets) {
+        const from = Math.max(bucket.from, start);
+        const to = Math.min(bucket.to, end);
+        if (to <= from) continue;
+        const amount = Math.max(0, totalAt(to) - totalAt(from));
+        // Gleiche Beschriftungsregel wie bei den anderen Diagrammen.
+        const isTick = monthlyBars || (dailyBars
+            ? labels.length % dayStep === 0
+            : new Date(bucket.from).getHours() % hourStep === 0);
+        labels.push(isTick ? bucket.label : '');
+        // Monat ohne Messwerte (z. B. vor Inbetriebnahme): kein Balken, sondern "keine Messdaten".
+        const hasData = !monthlyBars || ent.some(e => e.date.getTime() >= from && e.date.getTime() < to);
+        amounts.push(hasData ? amount : null);
+        // Monatsnorm läuft in der Jahresansicht als Sollkurve mit (ein Balken pro Monat). Monate ohne Messdaten zählen nicht mit.
+        if (hasData) normRunning += MONTHLY_RAIN_NORMAL_MM[new Date(bucket.from).getMonth()];
+        normCumulative.push(monthlyBars ? normRunning : null);
+        // Farbe nach Regenmenge (l/m²) des Balkens. Die Zahl oben (mm/h) behält ihre Rate-Farbe.
+        const rate = monthlyBars ? null : peakSampleRate(from, to);
+        rates.push(rate);
+        colors.push(!hasData ? RAIN_NO_DATA_COLOR
+            : monthlyBars ? getRainAmountColor(amount, RAIN_MONTH_AMOUNT_CLASSES)
+            : rate != null ? scaleColorAt(RAIN_RATE_SCALE, rate)
+            : RAIN_BAR_COLOR);
+    }
+
+    const total = amounts.reduce((sum, amount) => sum + (amount ?? 0), 0);
+    // Kumulierte Summe über den Zeitraum: laufende Summe der Balken, fehlende Monate bleiben ohne Punkt.
+    let running = 0;
+    const cumulative = amounts.map(amount => {
+        if (amount == null) return null;
+        running += amount;
+        return running;
+    });
+    document.getElementById('rain-total').innerText = `Summe: ${total.toFixed(1)} l/m²`;
+    document.getElementById('rainDayLegend').style.display = monthlyBars ? 'none' : '';
+    document.getElementById('rainRateNote').textContent = dailyBars ? 'Balkenhöhe: Regenmenge des Tages in l/m² (1 l/m² = 1 mm). Farbe und Zahl oben: höchste Regenrate des Tages in mm/h (wie „Max. Regenrate“ unten)' : 'Balkenhöhe: Regenmenge der Stunde in l/m² (1 l/m² = 1 mm). Farbe und Zahl oben: höchste Regenrate der Stunde in mm/h (wie „Max. Regenrate“ unten)';
+    document.getElementById('rainMonthLegend').style.display = monthlyBars ? '' : 'none';
+    document.getElementById('rainNormLegend').style.display = monthlyBars ? '' : 'none';
+
+    // Schreibt die höchste Regenrate (mm/h) in eine eigene Zeile über dem Diagramm (nicht am Balkenende, dort läse man sie als Wert der Mengenskala).
+    // Nur Balken ab RAIN_RATE_LABEL_MIN; starke Raten haben Vorrang, sich überlappende Zahlen entfallen. Eine feine Linie führt zum Balken.
+    const rainRateLabels = {
+        id: 'rainRateLabels',
+        afterDatasetsDraw(chart) {
+            if (monthlyBars) return;
+            const area = chart.chartArea;
+            const candidates = [];
+            chart.getDatasetMeta(0).data.forEach((bar, i) => {
+                const rate = rates[i];
+                if (rate != null && rate >= RAIN_RATE_LABEL_MIN && amounts[i] > 0 && Number.isFinite(bar.x) && Number.isFinite(bar.y)) {
+                    candidates.push({ rate, x: bar.x, barTop: bar.y });
+                }
+            });
+            if (!candidates.length) return;
+            candidates.sort((a, b) => b.rate - a.rate);
+            const { ctx: c2d } = chart;
+            c2d.save();
+            c2d.font = 'bold 10px sans-serif';
+            c2d.textAlign = 'center';
+            c2d.textBaseline = 'alphabetic';
+            const placed = [];
+            for (const cand of candidates) {
+                const text = `${Math.round(cand.rate)} mm/h`;
+                const w = c2d.measureText(text).width + 6;
+                const x = Math.min(Math.max(cand.x, area.left + w / 2), area.right - w / 2);
+                const box = { left: x - w / 2, right: x + w / 2 };
+                if (placed.some(o => box.left < o.right && box.right > o.left)) continue;
+                placed.push(box);
+                const color = getRainRateColor(cand.rate);
+                const textColor = color === '#dc2626' ? '#ef4444' : color;
+                c2d.strokeStyle = textColor + '66';
+                c2d.lineWidth = 1;
+                c2d.setLineDash([2, 3]);
+                c2d.beginPath();
+                c2d.moveTo(cand.x, area.top - 3);
+                c2d.lineTo(cand.x, cand.barTop - 1);
+                c2d.stroke();
+                c2d.setLineDash([]);
+                c2d.fillStyle = textColor;
+                c2d.fillText(text, x, area.top - 6);
+            }
+            c2d.restore();
+        }
+    };
+
+    // Starkregen ab dieser Menge: Tages- bzw. Stundenbalken (nicht Monatsbalken).
+    const heavyRainMm = dailyBars ? RAIN_HEAVY_DAY_MM : RAIN_HEAVY_HOUR_MM;
+    // Trockenphasen als helles Band hinter den Balken: zusammenhängende Zeiten ohne Regen.
+    const rainDryBand = {
+        id: 'rainDryBand',
+        beforeDatasetsDraw(chart) {
+            if (monthlyBars) return;
+            const { ctx: c2d, chartArea: area } = chart;
+            const slot = area.width / labels.length;
+            const minRun = dailyBars ? RAIN_DRY_MIN_DAY : RAIN_DRY_MIN_HOUR;
+            c2d.save();
+            c2d.fillStyle = 'rgba(148, 163, 184, 0.12)';
+            let runStart = -1;
+            for (let i = 0; i <= amounts.length; i++) {
+                const dry = i < amounts.length && amounts[i] === 0;
+                if (dry && runStart < 0) runStart = i;
+                if (!dry && runStart >= 0) {
+                    if (i - runStart >= minRun) c2d.fillRect(area.left + runStart * slot, area.top, (i - runStart) * slot, area.bottom - area.top);
+                    runStart = -1;
+                }
+            }
+            c2d.restore();
+        }
+    };
+    // Starkregen: weißer Punkt im Balk, knapp unter der Oberkante.
+    const rainHeavyMarks = {
+        id: 'rainHeavyMarks',
+        afterDatasetsDraw(chart) {
+            if (monthlyBars) return;
+            const { ctx: c2d } = chart;
+            c2d.save();
+            c2d.fillStyle = '#ffffff';
+            chart.getDatasetMeta(0).data.forEach((bar, i) => {
+                if (!(amounts[i] >= heavyRainMm) || !Number.isFinite(bar.x) || !Number.isFinite(bar.y)) return;
+                c2d.beginPath();
+                c2d.arc(bar.x, bar.y + 8, 3, 0, Math.PI * 2);
+                c2d.fill();
+            });
+            c2d.restore();
+        }
+    };
+
+    // Gesamtsumme des gewählten Zeitraums als Zahl am Ende der kumulierten Linie.
+    const cumulativeEndLabel = {
+        id: 'cumulativeEndLabel',
+        afterDatasetsDraw(chart) {
+            const meta = chart.getDatasetMeta(1);
+            let last = -1;
+            cumulative.forEach((c, i) => { if (c != null) last = i; });
+            if (last < 0) return;
+            const point = meta.data[last];
+            if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+            const { ctx: c2d, chartArea: area } = chart;
+            c2d.save();
+            c2d.font = 'bold 11px sans-serif';
+            c2d.fillStyle = '#38bdf8';
+            c2d.textAlign = point.x > area.right - 60 ? 'right' : 'left';
+            c2d.textBaseline = 'bottom';
+            c2d.fillText(`${cumulative[last].toFixed(1)} l/m²`, point.x + (c2d.textAlign === 'left' ? 6 : -6), point.y - 6);
+            c2d.restore();
+        }
+    };
+
+    charts['rainChart'] = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Niederschlag',
+                data: amounts,
+                backgroundColor: colors,
+                borderRadius: 4,
+                borderSkipped: false
+            }, {
+                type: 'line',
+                label: 'Kumuliert',
+                data: cumulative,
+                borderColor: '#38bdf8',
+                backgroundColor: '#38bdf8',
+                borderWidth: 2,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                tension: 0.2,
+                spanGaps: false
+            }, ...(monthlyBars ? [{
+                type: 'line',
+                label: 'Norm (kumuliert)',
+                data: normCumulative,
+                borderColor: '#94a3b8',
+                borderDash: [6, 4],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                tension: 0
+            }] : [])]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: { mode: 'index', intersect: false },
+            layout: { padding: { top: 20 } },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: context => {
+                            if (context.datasetIndex === 2) return `Norm: ${normCumulative[context.dataIndex].toFixed(1)} l/m²`;
+                            if (context.datasetIndex === 1) {
+                                return cumulative[context.dataIndex] == null
+                                    ? 'Keine Messdaten'
+                                    : `Kumuliert: ${cumulative[context.dataIndex].toFixed(1)} l/m²`;
+                            }
+                            return amounts[context.dataIndex] == null
+                                ? 'Keine Messdaten'
+                                : `Regen: ${amounts[context.dataIndex].toFixed(1)} l/m²`;
+                        },
+                        afterLabel: context => {
+                            if (context.datasetIndex !== 0) return '';
+                            const lines = [];
+                            const rate = rates[context.dataIndex];
+                            if (rate != null && amounts[context.dataIndex] > 0) lines.push(`Höchste Regenrate: ${rate.toFixed(1)} mm/h`);
+                            if (!monthlyBars && amounts[context.dataIndex] >= heavyRainMm) lines.push('Starkregen');
+                            return lines;
+                        }
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: { color: '#38bdf8', callback: v => `${v.toLocaleString('de-DE')} l/m²` },
+                    grid: { color: CHART_GRID_COLOR }
+                },
+                x: {
+                    grid: { display: false },
+                    ticks: { color: CHART_TEXT_COLOR, autoSkip: false, maxRotation: 0 }
+                }
+            }
+        },
+        plugins: [rainDryBand, rainHeavyMarks, rainRateLabels, cumulativeEndLabel]
+    });
+}
+
+// Änderung pro Stunde über die letzten 3 Stunden, null wenn zu wenige Messwerte vorliegen.
+function getRatePerHour(series) {
+    if (!series.length) return null;
+    const last = series[series.length - 1];
+    const windowStart = last.date.getTime() - 3 * 3600000;
+    const window = series.filter(e => e.date.getTime() >= windowStart);
+    if (window.length <= 5) return null;
+    const first = window[0];
+    const hours = (last.date - first.date) / 3600000;
+    return hours > 0 ? (last.value - first.value) / hours : 0;
+}
+
+// Farbe der Diagrammskala (Stützpunkte, dazwischen interpoliert) für einen Wert.
+function scaleColorAt(scale, value) {
+    if (!Number.isFinite(value)) return null;
+    if (value <= scale[0].t) return scale[0].color;
+    for (let i = 1; i < scale.length; i++) {
+        if (value <= scale[i].t) {
+            const a = scale[i - 1], b = scale[i];
+            const ratio = (value - a.t) / (b.t - a.t);
+            return toRgbCss(mixRgb(parseHexRgb(a.color), parseHexRgb(b.color), ratio));
+        }
+    }
+    return scale[scale.length - 1].color;
+}
+
+function parseHexRgb(hex) {
+    return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+}
+
+// Pfeil ↑ oder ↓ nur bei Änderung über dem Schwellenwert, sonst →.
+// Die Farbe folgt dem aktuellen Wert auf der Skala des zugehörigen Diagramms.
+function setTrendArrow(elId, rate, threshold, scale, value) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.style.color = scaleColorAt(scale, value) || '';
+    const up = rate !== null && rate > threshold;
+    const down = rate !== null && rate < -threshold;
+    el.innerText = up ? '↗' : down ? '↘' : '→';
+    el.title = rate === null ? 'Zu wenig Messwerte für einen Trend' : `${rate > 0 ? '+' : ''}${rate.toFixed(2)} pro Stunde (3 Std)`;
+}
+
+function renderSparklines() {
+    if (!sparkSource) return;
+    setTrendArrow('temp-trend', getRatePerHour(sparkSource.temp), 0.3, TEMP_SCALE, sparkSource.temp.at(-1)?.value);
+    setTrendArrow('hum-trend', getRatePerHour(sparkSource.hum), 3, HUMIDITY_SCALE, sparkSource.hum.at(-1)?.value);
+}
+
+
+function renderPressureChart(ent, hrs) {
+    const ctx = document.getElementById('pressureChart').getContext('2d');
+    if (charts['pressureChart']) charts['pressureChart'].destroy();
+    ent = reduceEntries(ent, periodBounds.pres);
+    charts['pressureChart'] = new Chart(ctx, {
+        type: 'line',
+        data: {
+            datasets: [{
+                label: 'Luftdruck',
+                data: chartPoints(ent),
+                fill: true,
+                ...latestPointStyle(ent.length, '#a78bfa'),
+                tension: 0.35,
+                spanGaps: maxLineGap(periodBounds.pres),
+                borderColor: '#9575cd',
+                backgroundColor: (c) => createVerticalGradient(c.chart.ctx, c.chart.chartArea, '#9575cd')
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { title: exactTimeTitle, label: function(context) { return `Luftdruck: ${context.parsed.y.toFixed(1)} hPa`; } } }
+            },
+            scales: {
+                y: oneDecimalAxis(ent, 'hPa', CHART_TEXT_COLOR),
+                x: timeAxis(ent, periodBounds.pres)
+            }
+        },
+        plugins: [minMaxPlugin, crosshairPlugin]
+    });
+}
+
+// Helligkeit und Akku (nur die V2 liefert sie): eigene Diagramme mit derselben Zeitachse wie die übrigen.
+// Helligkeit ohne Einheit, ganze Zahl ohne Trennzeichen.
+const formatRaw = v => String(Math.round(v));
+// Lineare Rohwert-Achse ab 0. Tag- und Nachtstufe haben sehr verschiedene Empfindlichkeit und deshalb je eine eigene Achse.
+const rawAxis = (title, color, position, shown) => ({
+    display: shown, position, beginAtZero: true,
+    grid: { color: CHART_GRID_COLOR, drawOnChartArea: position === 'left' },
+    // Am Handy ohne Achsentitel und in Tausendern, die Legende nennt die Farben.
+    title: { display: shown && !isNarrowScreen(), text: title, color },
+    ticks: { color, precision: 0, callback: v => formatRaw(v) }
+});
+// Akkufarbe fließend: Rot Unterspannung, Orange Übergang, Grün in Ordnung, über 4,2 V wieder Orange und Rot.
+const AKKU_SCALE = [
+    { t: 3.2, color: '#ef4444' },
+    { t: 3.4, color: '#f97316' },
+    { t: 3.6, color: '#22c55e' },
+    { t: 4.2, color: '#22c55e' },
+    { t: 4.25, color: '#f97316' },
+    { t: 4.3, color: '#ef4444' }
+];
+const akkuStatus = v => v < 3.2 ? 'Unterspannung' : v < 3.6 ? 'niedrig, bald laden' : v <= 4.2 ? 'in Ordnung' : v < 4.3 ? 'etwas zu hoch' : 'Überspannung';
+const timeOfDay = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())} Uhr`;
+
+// Füllt die Kopfkarte mit dem letzten Messwert und färbt sie passend.
+function setExtraCard(id, text, note, color) {
+    setValueWithFlash(`curr-${id}`, text);
+    document.getElementById(`${id}-note`).textContent = note;
+    const display = document.getElementById(`${id}-display`);
+    display.style.color = color || '';
+    if (color) applyDynamicCardTheme(`card-${id}`, `${id}-display`);
+    document.querySelector(`#card-${id} .card-icon`).style.color = color || '';
+}
+
+// Akku-Info in der Titelzeile: Symbol in der Farbe der Spannung (grün = in Ordnung), daneben grau die Spannung.
+function setBatteryBadge(last) {
+    const badge = document.getElementById('battery-badge');
+    const text = last ? last.value.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '--';
+    setValueWithFlash('curr-battery', text);
+    badge.style.color = last ? scaleColorAt(AKKU_SCALE, last.value) : '';
+    badge.title = last ? `Akku ${akkuStatus(last.value)} · ${timeOfDay(last.date)} (zum Diagramm)` : 'Akku: noch keine Werte';
+    setBatteryLevel(last ? last.value : NaN);
+}
+
+// Akkusymbol: leer unter 3,2 V, voll ab 4,2 V, dazwischen anteilig (Füllung in Farbe der Spannung).
+function setBatteryLevel(volt) {
+    const fill = document.getElementById('battery-fill');
+    if (!fill) return;
+    const level = Number.isFinite(volt) ? Math.min(1, Math.max(0, (volt - 3.2) / (4.2 - 3.2))) : 0;
+    fill.setAttribute('width', (12 * level).toFixed(2));
+}
+
+// Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Vorläufig pauschal, bis kalibriert.
+const LICHT_SONNE_ROH = 4000;
+const LICHT_BEWOELKT_FARBE = '#9ca3af';
+const EXTRA_CHARTS = [
+    { channel: 'light', chart: 'lightChart', select: 'lightPeriod', now: 'light-now', label: 'Helligkeit',
+      format: formatRaw,
+      card: last => last
+          ? setExtraCard('light', formatRaw(last.value), `${last.stage === 'nacht' ? 'Nachtstufe' : 'Tagstufe'} · ${timeOfDay(last.date)}`,
+              last.stage === 'nacht' ? '#60a5fa' : (last.value > LICHT_SONNE_ROH ? '#facc15' : LICHT_BEWOELKT_FARBE))
+          : setExtraCard('light', '--', 'noch keine Werte'),
+      latest: e => `${formatRaw(e.value)} (${e.stage === 'nacht' ? 'Nacht' : 'Tag'})`,
+      // Eine Tagesreihe: Die Linie läuft durch und wechselt an der Sonnenschwelle die Farbe (grau/gelb).
+      series: [{ label: 'Tag', color: '#facc15', axis: 'y', match: e => e.stage !== 'nacht', width: 2,
+                 scale: [{ t: LICHT_SONNE_ROH, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH + 1, color: '#facc15' }],
+                 labelFor: v => v > LICHT_SONNE_ROH ? 'Tag (Sonne)' : 'Tag (bewölkt)' },
+               { label: 'Nachtstufe', color: '#60a5fa', axis: 'y1', match: e => e.stage === 'nacht' }],
+      legend: [{ text: 'Tag (Sonne)', color: '#facc15', set: 0 }, { text: 'Tag (bewölkt)', color: LICHT_BEWOELKT_FARBE, set: 0 },
+               { text: 'Nachtstufe', color: '#60a5fa', set: 1 }],
+      scales: used => ({ y: rawAxis('Tag', '#facc15', 'left', used[0] || !used[1]),
+                         y1: rawAxis('Nacht', '#60a5fa', used[0] ? 'right' : 'left', used[1]) }) },
+    { channel: 'battery', chart: 'batteryChart', select: 'batteryPeriod', now: 'battery-now', label: 'Akku',
+      format: v => `${v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} V`,
+      card: setBatteryBadge,
+      series: [{ label: 'Akku', color: '#22c55e', axis: 'y', match: () => true, scale: AKKU_SCALE }],
+      // Achse 3,4 bis 4,4 V; Werte außerhalb erweitern sie, damit z. B. Unterspannung sichtbar bleibt.
+      scales: () => ({ y: { suggestedMin: 3.4, suggestedMax: 4.4, grid: { color: CHART_GRID_COLOR },
+          ticks: { stepSize: 0.2, color: t => scaleColorAt(AKKU_SCALE, t.tick?.value) || CHART_TEXT_COLOR, callback: v => `${v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} V` } } }) }
+];
+
+async function loadExtras(now, sources) {
+    await Promise.all(EXTRA_CHARTS.map(async cfg => {
+        const value = document.getElementById(cfg.select).value;
+        const period = getPeriodConfig(value, now);
+        const query = ['all', '30', '168', '336'].includes(value) ? FULL_QUERY : FETCH_QUERY_SENSOR;
+        const lists = await Promise.all(sources.map(async source => {
+            try { return sensorEntries(await fetchIncremental(`${DATA_BASES[source]}/${cfg.channel}.json`, query), source); }
+            catch (error) { console.warn(cfg.label, error); return []; }
+        }));
+        const all = lists.flat().sort((a, b) => a.date - b.date);
+        const last = all[all.length - 1];
+        cfg.card(last);
+        document.getElementById(cfg.now).textContent = last ? (cfg.latest ? cfg.latest(last) : cfg.format(last.value)) : 'noch keine Werte';
+        renderExtraChart(cfg, all.filter(e => e.date >= period.start && e.date <= period.end), period);
+    }));
+}
+
+function renderExtraChart(cfg, entries, period) {
+    // Jede Reihe wird für sich reduziert, damit sich Tag- und Nachtwerte nicht mischen.
+    const lists = cfg.series.map(serie => reduceEntries(entries.filter(serie.match), period));
+    if (charts[cfg.chart]) charts[cfg.chart].destroy();
+    const all = lists.flat().sort((a, b) => a.date - b.date);
+    const scales = cfg.scales(lists.map(list => list.length > 0));
+    charts[cfg.chart] = new Chart(document.getElementById(cfg.chart).getContext('2d'), {
+        type: 'line',
+        data: { datasets: cfg.series.map((serie, i) => ({
+            label: serie.label, yAxisID: serie.axis,
+            data: chartPoints(lists[i]),
+            borderColor: serie.scale ? scaleLineGradient(serie.scale) : serie.color,
+            backgroundColor: serie.color, borderWidth: serie.width || (serie.scale ? 3 : 2), tension: 0.25, fill: false,
+            pointBackgroundColor: c => (serie.scale && scaleColorAt(serie.scale, c.parsed?.y)) || serie.color,
+            pointBorderColor: c => (serie.scale && scaleColorAt(serie.scale, c.parsed?.y)) || serie.color,
+            // Einzelne Punkte ohne Nachbarn wären als Linie unsichtbar.
+            pointRadius: lists[i].length < 30 ? 2.5 : 0, pointHoverRadius: 4,
+            spanGaps: maxLineGap(period)
+        })) },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { mode: 'nearest', axis: 'x', intersect: false },
+            plugins: { legend: { display: cfg.series.length > 1, labels: { color: CHART_TEXT_COLOR,
+                    ...(cfg.legend && { generateLabels: chart => cfg.legend.map(item => ({ text: item.text, fillStyle: item.color,
+                        strokeStyle: item.color, fontColor: CHART_TEXT_COLOR, datasetIndex: item.set, hidden: !chart.isDatasetVisible(item.set) })) }) } },
+                tooltip: { callbacks: { title: exactTimeTitle,
+                    label: c => `${cfg.series[c.datasetIndex].labelFor?.(c.parsed.y) || c.dataset.label}: ${cfg.format(c.parsed.y)}`,
+                    labelColor: c => { const s = cfg.series[c.datasetIndex];
+                        const color = (s.scale && scaleColorAt(s.scale, c.parsed.y)) || s.color;
+                        return { borderColor: color, backgroundColor: color }; } } } },
+            scales: { ...scales, x: timeAxis(all, period) }
+        },
+        plugins: [crosshairPlugin]
+    });
+}
+
+// Alle Zeitraum-Auswahlen nutzen dieselbe Optionsliste. Jede Sektion behält ihr eigenes Dropdown.
+const PERIOD_OPTIONS = [
+    { value: '4', label: '4 Std' },
+    { value: '12', label: '12 Std' },
+    { value: '24', label: '24 Std' },
+    { value: '168', label: '7 Tage' },
+    { value: '336', label: '14 Tage' },
+    { value: '30', label: '1 Monat' },
+    { value: 'all', label: 'Gesamter Verlauf' }
+];
+const PERIOD_SELECT_IDS = ['period', 'humidityPeriod', 'rainPeriod', 'pressurePeriod', 'lightPeriod', 'batteryPeriod'];
+
+// Niederschlag: "Heute", kurze Zeiträume, aktueller Monat, Vormonat und das ganze Jahr (Balken monatsweise).
+function getRainPeriodOptions() {
+    return [
+        { value: 'today', label: 'Heute' },
+        ...PERIOD_OPTIONS.filter(o => o.value !== '30' && o.value !== 'all'),
+        { value: '30', label: 'Aktueller Monat' },
+        { value: 'prevMonth', label: 'Vormonat' },
+        { value: 'year', label: 'Jahr' }
+    ];
+}
+
+function populatePeriodSelects() {
+    for (const id of PERIOD_SELECT_IDS) {
+        const sel = document.getElementById(id);
+        if (!sel) continue;
+        sel.innerHTML = '';
+        // Nur der Niederschlag bietet "Heute" an: Das entspricht dem Tageswert (0:00 Uhr bis jetzt) im Regen-Gadget.
+        const options = id === 'rainPeriod' ? getRainPeriodOptions() : PERIOD_OPTIONS;
+        for (const opt of options) sel.add(new Option(opt.label, opt.value));
+        sel.value = id === 'rainPeriod' ? 'today' : '24';
+    }
+}
+
+// Temperatur- und Feuchtediagramm teilen sich den Cursor: Der Zeitpunkt im einen wird im anderen markiert.
+function linkCursors() {
+    const main = charts.mainChart;
+    const hum = charts.humidityChart;
+    if (!main || !hum) return;
+    main.$dates = chartGrids.temp.map(e => e.date.getTime());
+    hum.$dates = chartGrids.hum.map(e => e.date.getTime());
+    for (const chart of [main, hum]) {
+        chart.options.interaction = { mode: 'index', intersect: false };
+        chart.options.onHover = (event, elements, source) => mirrorCursor(source, elements);
+        chart.canvas.onmouseleave = () => mirrorCursor(chart, []);
+        chart.update('none');
+    }
+}
+
+function mirrorCursor(source, elements) {
+    const target = source === charts.mainChart ? charts.humidityChart : charts.mainChart;
+    if (!target || !target.$dates) return;
+    if (!elements.length) {
+        target.setActiveElements([]);
+        target.tooltip.setActiveElements([], { x: 0, y: 0 });
+        target.update('none');
+        return;
+    }
+    const time = source.$dates[elements[0].index];
+    let best = -1;
+    let bestDiff = Infinity;
+    target.$dates.forEach((t, i) => {
+        const diff = Math.abs(t - time);
+        if (diff < bestDiff) { bestDiff = diff; best = i; }
+    });
+    const point = target.getDatasetMeta(0).data[best];
+    if (!point) return;
+    const active = [{ datasetIndex: 0, index: best }];
+    target.setActiveElements(active);
+    target.tooltip.setActiveElements(active, { x: point.x, y: point.y });
+    target.update('none');
+}
+
+// Klick (oder Enter) auf eine Kopfkarte springt zum zugehörigen Diagramm.
+function linkCardsToCharts() {
+    const targets = [['.card.temp', 'mainChart'], ['.card.min', 'mainChart'], ['.card.max', 'mainChart'],
+        ['.card.hum', 'humidityChart'], ['.card.rain', 'rainChart'], ['.card.pres', 'pressureChart'],
+        ['.card.light', 'lightChart'], ['#battery-badge', 'batteryChart']];
+    for (const [selector, chartId] of targets) {
+        const card = document.querySelector(selector);
+        const panel = document.getElementById(chartId)?.closest('.panel');
+        if (!card || !panel) continue;
+        const jump = () => panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        card.style.cursor = 'pointer';
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        card.title = 'Zum Diagramm springen';
+        card.addEventListener('click', jump);
+        card.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); jump(); }
+        });
+    }
+}
+
+populatePeriodSelects(); linkCardsToCharts(); fetchData(); setInterval(fetchData, 60000);
+</script>
+</body>
+</html>
