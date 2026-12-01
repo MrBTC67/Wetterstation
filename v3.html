@@ -2808,7 +2808,6 @@ function renderExtraChart(cfg, entries, period) {
 
 // Alle Zeitraum-Auswahlen nutzen dieselbe Optionsliste. Jede Sektion behält ihr eigenes Dropdown.
 const PERIOD_OPTIONS = [
-    { value: '2', label: '2 Std' },
     { value: '4', label: '4 Std' },
     { value: '12', label: '12 Std' },
     { value: '24', label: '24 Std' },
@@ -2836,7 +2835,9 @@ function populatePeriodSelects() {
         if (!sel) continue;
         sel.innerHTML = '';
         // Nur der Niederschlag bietet "Heute" an: Das entspricht dem Tageswert (0:00 Uhr bis jetzt) im Regen-Gadget.
-        const options = id === 'rainPeriod' ? getRainPeriodOptions() : PERIOD_OPTIONS;
+        let options = PERIOD_OPTIONS;
+        if (id === 'rainPeriod') options = getRainPeriodOptions();
+        if (id === 'lightPeriod') options = [{ value: '2', label: '2 Std' }, ...PERIOD_OPTIONS];
         for (const opt of options) sel.add(new Option(opt.label, opt.value));
         sel.value = id === 'rainPeriod' ? 'today' : '24';
     }
