@@ -330,6 +330,24 @@
         .section-header h2 .unit { font-size: var(--fs-note); }
         /* Sensorname klein hinter der Überschrift. */
         .sensor { font-size: var(--fs-note); font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+        .sensor-note { font-size: 10px; margin: 0 10px; }
+        @media (max-width: 599px) { .sensor-note { margin: 0; } }
+        /* Wettertendenz als farbiges Schild in eigener Zeile unter der Überschrift. */
+        .forecast-line { flex-basis: 100%; margin-top: 6px; }
+        .forecast-badge {
+            --trend: #34d399;
+            display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px 5px 10px; border-radius: 999px;
+            font-size: 14px; font-weight: 700; line-height: 1.3; color: var(--trend);
+            border: 1px solid color-mix(in srgb, var(--trend) 60%, transparent);
+            background: linear-gradient(180deg, color-mix(in srgb, var(--trend) 24%, transparent), color-mix(in srgb, var(--trend) 8%, transparent));
+            box-shadow: 0 0 14px color-mix(in srgb, var(--trend) 28%, transparent);
+        }
+        .forecast-badge:empty { display: none; }
+        .forecast-badge::before { content: attr(data-icon); font-size: 18px; line-height: 1; }
+        .forecast-badge[data-trend="besser"] { --trend: #7dd3fc; }
+        .forecast-badge[data-trend="schlechter"] { --trend: #fbbf24; }
+        .forecast-badge[data-trend="rasch-schlechter"] { --trend: #fb923c; }
+        .forecast-badge[data-trend="sturm"] { --trend: #f87171; }
         /* Die Auswahl bleibt rechts; wird es eng, bricht die Überschrift links daneben um. */
         .section-header > h2, .section-header > .section-title { flex: 1 1 0; min-width: 0; }
         .section-header h2 { flex-wrap: wrap; row-gap: 2px; }
@@ -662,7 +680,7 @@
     </section>
 
     <div class="panel">
-        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: var(--color-pres);"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 3"/></svg>Luftdruck <span class="sensor">BMP280</span> <span id="pres-forecast-head" class="unit"></span></h2><select id="pressurePeriod" aria-label="Zeitraum Luftdruck" onchange="fetchData()"></select></div>
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: var(--color-pres);"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 3"/></svg>Luftdruck <span class="sensor">BMP280</span> <span class="sensor sensor-note">auf Meereshöhe umgerechnet</span> <span class="forecast-line"><span id="pres-forecast-head" class="forecast-badge"></span></span></h2><select id="pressurePeriod" aria-label="Zeitraum Luftdruck" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="pressureChart"></canvas></div>
     </div>
 
@@ -2576,10 +2594,18 @@ function updateContact(date) {
 
 // Wettertendenz aus der Druckänderung über 3 Stunden (hPa).
 function setPressureForecast(change3h) {
-    const text = change3h === null ? '' : change3h <= -6 ? 'Sturm möglich' : change3h <= -3 ? 'rasche Verschlechterung'
-        : change3h <= -1 ? 'eher Verschlechterung' : change3h < 1 ? 'Wetter stabil' : change3h < 3 ? 'eher Besserung' : 'rasche Besserung';
+    const [text, trend, icon] = change3h === null ? ['', '', '']
+        : change3h <= -6 ? ['Sturm möglich', 'sturm', '🌪️']
+        : change3h <= -3 ? ['rasche Verschlechterung', 'rasch-schlechter', '⛈️']
+        : change3h <= -1 ? ['eher Verschlechterung', 'schlechter', '🌧️']
+        : change3h < 1 ? ['Wetter stabil', 'stabil', '⛅']
+        : change3h < 3 ? ['eher Besserung', 'besser', '🌤️']
+        : ['rasche Besserung', 'besser', '☀️'];
     document.getElementById('pres-forecast').textContent = text;
-    document.getElementById('pres-forecast-head').textContent = text;
+    const badge = document.getElementById('pres-forecast-head');
+    badge.textContent = text;
+    badge.dataset.trend = trend;
+    badge.dataset.icon = icon;
 }
 
 // Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Vorläufig pauschal, bis kalibriert.
