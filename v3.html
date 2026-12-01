@@ -527,7 +527,7 @@
                 <div class="info-tooltip">
                     <b>INFO & DATEN-ERKLÄRUNG</b>
                     <strong>Taupunkt:</strong> Temperatur, bei der Luftfeuchtigkeit kondensiert.<br>
-                    <strong>Luftdruck:</strong> Normalwert ca. 1013 hPa.<br>
+                    <strong>Luftdruck:</strong> Auf Meereshöhe umgerechnet. Normalwert ca. 1013 hPa.<br>
                     <strong>Niederschlag:</strong> In Deutschland ca. 800 l/m² pro Jahr (1 l/m² = 1 mm).<br>
                     <strong>Diagramme:</strong> Auf eine Karte tippen, um zu ihrem Diagramm zu springen.
                 </div>
@@ -745,7 +745,8 @@ function sensorEntries(data, source) {
 
 const monthNames = ["Januar", "Februar", "M\u00e4rz", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
-const PRES_OFFSET = 14.5;
+// Umrechnung des Stationsdrucks (160 m) auf Meereshöhe, am 01.12.2026 mit DWD-Werten für Lemgo und Lage abgeglichen.
+const PRES_OFFSET = 17.5;
 let charts = {};
 // Ungefilterte Messreihen für die Mini-Verläufe in den Kopfkarten.
 let sparkSource = null;
