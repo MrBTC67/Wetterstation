@@ -1944,13 +1944,17 @@ const HUMIDITY_SCALE = [
 function scaleLineGradient(scale) {
     return function(c) {
         const { ctx, chartArea, scales } = c.chart;
-        if (!chartArea || !scales.y) return scale[Math.floor(scale.length / 2)].color;
+        const fallbackColor = scale[Math.floor(scale.length / 2)].color;
+        if (!chartArea || !scales.y) return fallbackColor;
         const y = scales.y;
         const bottom = y.getPixelForValue(scale[0].t);
         const top = y.getPixelForValue(scale[scale.length - 1].t);
+        // Eine ausgeblendete Achse kann für beide Werte dieselbe Pixelposition liefern.
+        const height = top - bottom;
+        if (!Number.isFinite(height) || height === 0) return fallbackColor;
         const gradient = ctx.createLinearGradient(0, bottom, 0, top);
         for (const stop of scale) {
-            gradient.addColorStop((y.getPixelForValue(stop.t) - bottom) / (top - bottom), stop.color);
+            gradient.addColorStop((y.getPixelForValue(stop.t) - bottom) / height, stop.color);
         }
         return gradient;
     };
@@ -2831,7 +2835,9 @@ function populatePeriodSelects() {
         if (!sel) continue;
         sel.innerHTML = '';
         // Nur der Niederschlag bietet "Heute" an: Das entspricht dem Tageswert (0:00 Uhr bis jetzt) im Regen-Gadget.
-        const options = id === 'rainPeriod' ? getRainPeriodOptions() : PERIOD_OPTIONS;
+        let options = PERIOD_OPTIONS;
+        if (id === 'rainPeriod') options = getRainPeriodOptions();
+        if (id === 'lightPeriod') options = [{ value: '2', label: '2 Std' }, ...PERIOD_OPTIONS];
         for (const opt of options) sel.add(new Option(opt.label, opt.value));
         sel.value = id === 'rainPeriod' ? 'today' : '24';
     }
