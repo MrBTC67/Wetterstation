@@ -117,6 +117,9 @@
             font-size: 0.9em;
             font-weight: 800;
         }
+        .silent-banner { color: var(--color-max); border-color: rgba(239, 83, 80, 0.55); background: rgba(239, 83, 80, 0.12); }
+        .akku-row { margin-bottom: 0; }
+        .akku-row .rate-badge { flex: 1 1 150px; min-width: 0; }
         .data-status.loading {
             color: var(--color-forecast);
             border-color: rgba(255, 204, 128, 0.45);
@@ -437,7 +440,7 @@
             color: #22c55e; font-size: var(--fs-note); line-height: 1;
         }
         .battery-badge svg { width: 26px; height: 26px; }
-        .battery-badge .battery-volt { color: var(--text-muted); }
+        .battery-badge .battery-volt { color: var(--text-muted); white-space: nowrap; }
         .rate-badge .unit { font-size: 0.8em; }
         /* ---------- 3D-Gestaltung wie die frühere Wetterseite (Stand vor dem 12.10.2026), Farben unverändert ---------- */
         body {
@@ -517,7 +520,7 @@
             <div id="data-status" class="data-status" role="status"></div>
             <div id="battery-badge" class="battery-badge">
                 <svg id="battery-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="17" height="10" rx="2"></rect><path d="M22 10.5v3" stroke-width="2.5" stroke-linecap="round"></path><rect id="battery-fill" x="4.5" y="9.5" width="0" height="5" rx="1" fill="currentColor" stroke="none"></rect></svg>
-                <span class="battery-volt"><span id="curr-battery">--</span> V</span>
+                <span class="battery-volt"><span id="curr-battery">--</span> V<span id="battery-percent"></span></span>
             </div>
             <div class="info-wrapper" tabindex="0" aria-label="Info und Erklärungen">
                 <div class="info-icon">i</div>
@@ -531,6 +534,7 @@
             </div>
         </div>
     </div>
+    <div id="silent-banner" class="frost-banner silent-banner" role="alert"></div>
     <div id="frost-banner" class="frost-banner">❄ Frostgefahr: <span id="frost-banner-temp">--</span> °C</div>
 
     <div class="stats">
@@ -580,6 +584,7 @@
                 <span id="pres-rate-val" class="pres-rate">-- hPa/h</span>
                 <span id="pres-trend-arrow" class="pres-trend-arrow flat">→</span>
             </div>
+            <div class="period-note" id="pres-forecast"></div>
         </div>
         <div id="card-light" class="card light">
             <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"></path></svg>
@@ -594,6 +599,7 @@
         <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #86efac;"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>Temperatur <span class="sensor">SHT31</span></h2><select id="period" aria-label="Zeitraum Temperatur" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="mainChart"></canvas></div>
         <div class="legend-box">
+            <span class="legend-item"><span style="display: inline-block; width: 18px; border-top: 2px dashed var(--color-dew);"></span>Taupunkt</span>
             <span class="legend-item"><span class="legend-dot" style="background: rgba(239, 68, 68, 0.45);"></span>Abstand Temperatur–Taupunkt ≤ 0,8 °C (Nebelgefahr)</span>
             <span class="legend-item"><span class="legend-dot" style="background: rgba(249, 115, 22, 0.4);"></span>Abstand Temperatur–Taupunkt 0,8–1,2 °C</span>
         </div>
@@ -656,7 +662,7 @@
     </section>
 
     <div class="panel">
-        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: var(--color-pres);"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 3"/></svg>Luftdruck <span class="sensor">BMP280</span></h2><select id="pressurePeriod" aria-label="Zeitraum Luftdruck" onchange="fetchData()"></select></div>
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: var(--color-pres);"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 3"/></svg>Luftdruck <span class="sensor">BMP280</span> <span id="pres-forecast-head" class="unit"></span></h2><select id="pressurePeriod" aria-label="Zeitraum Luftdruck" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="pressureChart"></canvas></div>
     </div>
 
@@ -668,6 +674,13 @@
     <div class="panel">
         <div class="section-header"><h2><svg id="battery-chart-icon" class="section-icon" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><rect id="battery-chart-fill" x="4.5" y="9.5" width="0" height="5" rx="1" fill="currentColor" stroke="none"/></svg>Akku<span id="battery-now" class="unit"></span></h2><select id="batteryPeriod" aria-label="Zeitraum Akku" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="batteryChart"></canvas></div>
+        <div class="rate-row akku-row">
+            <div class="rate-badge"><span class="rate-badge-label">Ladestand (Näherung)</span><span id="akku-prozent" class="month-stat-val">--</span></div>
+            <div class="rate-badge"><span class="rate-badge-label">Höchst / Tiefst im Zeitraum</span><span id="akku-spanne" class="month-stat-val">--</span></div>
+            <div class="rate-badge"><span class="rate-badge-label">Änderung in 24 Std</span><span id="akku-aenderung" class="month-stat-val">--</span></div>
+            <div class="rate-badge"><span class="rate-badge-label">Reichweite (Trend 7 Tage)</span><span id="akku-reichweite" class="month-stat-val">--</span></div>
+            <div class="rate-badge"><span class="rate-badge-label">Letzte Meldung</span><span id="akku-kontakt" class="month-stat-val">--</span></div>
+        </div>
     </div>
 </div>
 
@@ -1379,6 +1392,7 @@ async function fetchData() {
         ]);
         if (sequence !== fetchSequence) return;
         showRainYears(rainYears, now.getFullYear(), rainPeriodValue);
+        updateContact(entriesT_all[entriesT_all.length - 1]?.date);
 
         const entriesT = entriesT_all.filter(e => e.date >= tempPeriod.start && e.date <= tempPeriod.end);
         const entriesH = entriesH_all.filter(e => e.date >= tempPeriod.start && e.date <= tempPeriod.end);
@@ -1417,7 +1431,7 @@ async function fetchData() {
         await loadExtras(now, sensorSources);
         const nowText = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
         if (warnings.size) setDataStatus('error', `Nicht verfügbar: ${[...warnings].join(', ')}`);
-        else setDataStatus('ok', `Stand ${nowText} Uhr · aktualisiert jede Minute`);
+        else setDataStatus('ok', `Stand ${nowText} Uhr${isNarrowScreen() ? '' : ' · aktualisiert jede Minute'}`);
     } catch (e) {
         console.error("Fehler:", e);
         if (sequence === fetchSequence) setDataStatus('error', 'Daten konnten nicht geladen werden');
@@ -1483,6 +1497,10 @@ async function fetchData() {
                 const humidityEntry = findNearestHumidity(entry, humidityBySource[entry.source]);
                 return humidityEntry ? calculateDewPoint(entry.value, humidityEntry.value) : NaN;
             });
+            charts.mainChart.data.datasets[1].data = chartGrids.temp.map((entry, i) => {
+                const dew = charts.mainChart.dewValues[i];
+                return { x: entry.date.getTime(), y: Number.isFinite(dew) ? dew : null };
+            });
             charts.mainChart.update('none');
         }
 
@@ -1515,6 +1533,7 @@ async function fetchData() {
             const diff = lastPEntry.value - firstP.value;
             const elapsedHours = (lastPEntry.date - firstP.date) / 3600000;
             const ratePerHour = elapsedHours > 0 ? (diff / elapsedHours) : 0;
+            setPressureForecast(elapsedHours >= 2 ? ratePerHour * 3 : null);
             setValueWithFlash('pres-rate-val', (ratePerHour > 0 ? "+" : "") + ratePerHour.toFixed(2) + " hPa/h");
             applyStatusClass(document.getElementById('pres-rate-val'), getPressureRateDirectionStatus(ratePerHour));
             // Der Pfeil folgt dem angezeigten Wert (zwei Nachkommastellen): Minus = fallend, Plus = steigend, 0,00 = gleichbleibend.
@@ -1530,12 +1549,14 @@ async function fetchData() {
                 trendArrowEl.className = 'pres-trend-arrow flat';
             }
         } else {
+            setPressureForecast(null);
             setValueWithFlash('pres-rate-val', '--');
             trendArrowEl.innerText = '→';
             trendArrowEl.className = 'pres-trend-arrow flat';
             applyStatusClass(document.getElementById('pres-rate-val'), 'good');
         }
     } else {
+        setPressureForecast(null);
         setValueWithFlash('curr-pres', '--');
         setValueWithFlash('pres-rate-val', '--');
         document.getElementById('pres-trend-arrow').textContent = '→';
@@ -1920,11 +1941,16 @@ function renderMainChart(ent, hrs) {
                     gradient.addColorStop(1, 'rgba(125, 211, 252, 0.34)');
                     return gradient;
                 }
+            }, {
+                // Taupunkt gestrichelt; die Werte setzt updateUI, sobald die passende Feuchte zugeordnet ist.
+                label: 'Taupunkt', data: [], fill: false, tension: 0.4, spanGaps: maxLineGap(periodBounds.temp),
+                borderColor: '#dce775', backgroundColor: '#dce775', borderWidth: 1.5, borderDash: [5, 4],
+                pointRadius: 0, pointHoverRadius: 3
             }]
         },
-        options: { 
-            responsive: true, maintainAspectRatio: false, animation: false, 
-            plugins: { legend: { display: false }, tooltip: { callbacks: { title: exactTimeTitle, label: c => `Temp: ${c.parsed.y.toFixed(1)} °C` } } },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { title: exactTimeTitle, label: c => `${c.dataset.label}: ${c.parsed.y.toFixed(1)} °C` } } },
             scales: {
                 y: oneDecimalAxis(ent, '°C', tickCtx => scaleColorAt(TEMP_SCALE, tickCtx.tick?.value) || CHART_TEXT_COLOR),
                 x: timeAxis(ent, periodBounds.temp)
@@ -2459,6 +2485,7 @@ function setBatteryBadge(last) {
     setValueWithFlash('curr-battery', text);
     badge.style.color = last ? scaleColorAt(AKKU_SCALE, last.value) : '';
     document.getElementById('battery-chart-icon').style.color = badge.style.color;
+    document.getElementById('battery-percent').textContent = last ? ` · ${akkuPercent(last.value)} %` : '';
     badge.title = last ? `Akku ${akkuStatus(last.value)} · ${timeOfDay(last.date)} (zum Diagramm)` : 'Akku: noch keine Werte';
     setBatteryLevel(last ? last.value : NaN);
 }
@@ -2469,6 +2496,89 @@ function setBatteryLevel(volt) {
     for (const id of ['battery-fill', 'battery-chart-fill']) {
         document.getElementById(id)?.setAttribute('width', (12 * level).toFixed(2));
     }
+}
+
+// Ladestand aus der Spannung (Lithium-Zelle, grobe Kennlinie; beim Laden liegt die Spannung etwas höher).
+const AKKU_KURVE = [[3.2, 0], [3.5, 5], [3.6, 12], [3.7, 30], [3.8, 50], [3.9, 65], [4.0, 78], [4.1, 90], [4.2, 100]];
+function akkuPercent(volt) {
+    if (volt <= AKKU_KURVE[0][0]) return 0;
+    for (let i = 1; i < AKKU_KURVE.length; i++) {
+        const [v1, p1] = AKKU_KURVE[i - 1], [v2, p2] = AKKU_KURVE[i];
+        if (volt <= v2) return Math.round(p1 + (volt - v1) / (v2 - v1) * (p2 - p1));
+    }
+    return 100;
+}
+
+const AKKU_LEER_VOLT = 3.3;
+const volts = (v, digits = 2) => v.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+// Spannungsänderung in Volt je Tag (Ausgleichsgerade), null bei weniger als 48 Stunden Daten.
+function akkuTrend(entries) {
+    if (entries.length < 3 || entries[entries.length - 1].date - entries[0].date < 48 * 3600000) return null;
+    const days = entries.map(e => (e.date - entries[0].date) / 86400000);
+    const meanX = days.reduce((a, b) => a + b, 0) / days.length;
+    const meanY = entries.reduce((a, e) => a + e.value, 0) / entries.length;
+    let top = 0, bottom = 0;
+    entries.forEach((e, i) => { top += (days[i] - meanX) * (e.value - meanY); bottom += (days[i] - meanX) ** 2; });
+    return bottom ? top / bottom : null;
+}
+
+function akkuReach(volt, slope) {
+    if (volt <= AKKU_LEER_VOLT) return `unter ${volts(AKKU_LEER_VOLT, 1)} V, laden`;
+    if (slope === null) return 'ab 48 Std Daten';
+    if (slope > 0.005) return `lädt (+${volts(slope)} V/Tag)`;
+    if (slope >= -0.005) return 'stabil';
+    const days = (volt - AKKU_LEER_VOLT) / -slope;
+    return days > 60 ? 'über 60 Tage' : `ca. ${Math.floor(days)} Tage bis ${volts(AKKU_LEER_VOLT, 1)} V`;
+}
+
+// Alle Akkuwerte (aufsteigend) und der gewählte Zeitraum des Akkudiagramms.
+function updateAkkuStats(all, period) {
+    const set = (id, text) => { document.getElementById(id).textContent = text; };
+    const last = all[all.length - 1];
+    if (!last) {
+        ['akku-prozent', 'akku-spanne', 'akku-aenderung', 'akku-reichweite'].forEach(id => set(id, '--'));
+        return;
+    }
+    set('akku-prozent', `ca. ${akkuPercent(last.value)} %`);
+    const shown = all.filter(e => e.date >= period.start && e.date <= period.end).map(e => e.value);
+    set('akku-spanne', shown.length ? `${volts(shown.reduce((a, b) => Math.max(a, b)))} / ${volts(shown.reduce((a, b) => Math.min(a, b)))} V` : '--');
+    // Vergleichswert: der Messwert, der 24 Stunden vor dem letzten am nächsten liegt (höchstens 1 Stunde daneben).
+    const target = last.date.getTime() - 86400000;
+    const before = all.reduce((best, e) => Math.abs(e.date - target) < Math.abs(best.date - target) ? e : best, all[0]);
+    const diff = Math.round((last.value - before.value) * 100) / 100;
+    set('akku-aenderung', Math.abs(before.date - target) <= 3600000 ? `${diff > 0 ? '+' : ''}${volts(diff)} V` : 'ab 24 Std Daten');
+    set('akku-reichweite', akkuReach(last.value, akkuTrend(all.filter(e => e.date >= last.date.getTime() - 7 * 86400000))));
+    updateContact(last.date);
+}
+
+// Funkkontakt: Alter der neuesten Meldung. Die Station sendet alle 10 Minuten.
+const SILENT_AFTER_MIN = 25;
+let lastContact = null;
+function ageText(minutes) {
+    if (minutes < 60) return `${minutes} min`;
+    if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} Std ${minutes % 60} min`;
+    return `${Math.floor(minutes / 1440)} Tagen`;
+}
+function updateContact(date) {
+    if (date && (!lastContact || date > lastContact)) lastContact = date;
+    if (!lastContact) return;
+    const minutes = Math.max(0, Math.floor((Date.now() - lastContact) / 60000));
+    const silent = minutes > SILENT_AFTER_MIN;
+    const value = document.getElementById('akku-kontakt');
+    value.textContent = `vor ${ageText(minutes)}`;
+    value.style.color = silent ? 'var(--color-max)' : '';
+    const banner = document.getElementById('silent-banner');
+    banner.style.display = silent ? 'block' : 'none';
+    banner.textContent = silent ? `⚠ Station meldet sich nicht: letzte Werte vor ${ageText(minutes)}` : '';
+}
+
+// Wettertendenz aus der Druckänderung über 3 Stunden (hPa).
+function setPressureForecast(change3h) {
+    const text = change3h === null ? '' : change3h <= -6 ? 'Sturm möglich' : change3h <= -3 ? 'rasche Verschlechterung'
+        : change3h <= -1 ? 'eher Verschlechterung' : change3h < 1 ? 'Wetter stabil' : change3h < 3 ? 'eher Besserung' : 'rasche Besserung';
+    document.getElementById('pres-forecast').textContent = text;
+    document.getElementById('pres-forecast-head').textContent = text;
 }
 
 // Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Vorläufig pauschal, bis kalibriert.
@@ -2493,7 +2603,7 @@ const EXTRA_CHARTS = [
                          y1: rawAxis('Nacht', '#60a5fa', used[0] ? 'right' : 'left', used[1]) }) },
     { channel: 'battery', chart: 'batteryChart', select: 'batteryPeriod', now: 'battery-now', label: 'Akku',
       format: v => `${v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} V`,
-      card: setBatteryBadge,
+      card: setBatteryBadge, stats: updateAkkuStats,
       series: [{ label: 'Akku', color: '#22c55e', axis: 'y', match: () => true, scale: AKKU_SCALE }],
       // Achse 3,4 bis 4,4 V; Werte außerhalb erweitern sie, damit z. B. Unterspannung sichtbar bleibt.
       scales: () => ({ y: { suggestedMin: 3.4, suggestedMax: 4.4, grid: { color: CHART_GRID_COLOR },
@@ -2512,6 +2622,7 @@ async function loadExtras(now, sources) {
         const all = lists.flat().sort((a, b) => a.date - b.date);
         const last = all[all.length - 1];
         cfg.card(last);
+        cfg.stats?.(all, period);
         document.getElementById(cfg.now).textContent = last ? (cfg.latest ? cfg.latest(last) : cfg.format(last.value)) : 'noch keine Werte';
         renderExtraChart(cfg, all.filter(e => e.date >= period.start && e.date <= period.end), period);
     }));
