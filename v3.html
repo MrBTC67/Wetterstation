@@ -535,7 +535,7 @@
         .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
         @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
         .temp-scale-bar.rain { background: linear-gradient(90deg, #1b3a4b, #67e8f9 12%, #3b82f6 35%, #6366f1 65%, #a855f7); }
-        .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 10%, #f0f9ff 45%, #9ca3af 55%, #facc15 80%, #fef08a); }
+        .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 12%, #9ca3af 45%, #facc15 80%, #fef08a); }
         /* Temperatur, Feuchte, Luftdruck: aktueller Wert und Zusatzzeilen mittig in ihrem Bereich statt links. */
         .card.temp > .val-display, .card.hum > .val-display, .card.pres > .val-display,
         .card.temp > .dew-secondary, .card.pres > .pres-sub { justify-content: center; }
@@ -2568,7 +2568,7 @@ function renderHeatmap() {
     bar.classList.toggle('rain', rain);
     document.getElementById('heatmap-help').textContent = (rain
         ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt, wie viel Regen in dieser Stunde gefallen ist (1 l/m² entspricht 1 mm Regenhöhe): Dunkles Blaugrau ist trocken, Hellblau leichter Regen, Blau bis Violett starker Regen. '
-        : light ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau) ist das Messgerät empfindlicher eingestellt: dunkles Marineblau ist sehr dunkel, Hellblau schon etwas Licht (zum Beispiel Straßenlaterne oder Mond), Weiß die hellste Nachtstunde der Woche. Nachts sind die Farben stark verstärkt, damit kleine Unterschiede sichtbar werden. Tagsüber ist Grau bewölkt und Gelb Sonne. '
+        : light ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau) ist das Messgerät empfindlicher eingestellt: dunkles Marineblau ist sehr dunkel, Hellblau schon etwas Licht (zum Beispiel Straßenlaterne oder Mond), Hellblau ist die hellste Nachtstunde. Nachts sind die Farben stark verstärkt, damit kleine Unterschiede sichtbar werden. Tagsüber ist Grau bewölkt und Gelb Sonne. '
         : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
         : 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Temperatur in dieser Stunde: Violett und Blau sind kalt, Türkis kühl, Gelb mild und Orange bis Rot warm bis heiß. ')
         + (rain ? 'So erkennst du auf einen Blick, wann es geregnet hat und zu welchen Tageszeiten es meist regnet. ' : light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.';
@@ -2594,9 +2594,9 @@ function renderHeatmap() {
             return { lo, hi: hi > lo ? hi : lo + 1 };
         };
         const nr = range(true);
-        // Nachts etwa 7,5-fach empfindlicher: Hellblau ist schon bei einem Siebtel des Bereichs erreicht, darüber Weiß.
+        // Nachts etwa 7,5-fach empfindlicher: Hellblau ist schon bei einem Siebtel des Bereichs erreicht, darüber bleibt es Hellblau.
         const nightTop = nr.lo + (nr.hi - nr.lo) / 7.5;
-        const nightScale = [{ t: nr.lo, color: '#16305e' }, { t: nightTop, color: '#7dd3fc' }, { t: nr.hi, color: '#f0f9ff' }];
+        const nightScale = [{ t: nr.lo, color: '#16305e' }, { t: nightTop, color: '#7dd3fc' }, { t: nr.hi, color: '#7dd3fc' }];
         const dayScale = [{ t: 0, color: '#6b7280' }, { t: LICHT_SONNE_ROH - 1, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH, color: '#facc15' }, { t: LICHT_SONNE_ROH * 4, color: '#fef08a' }];
         colorOf = (avg, s) => scaleColorAt(s.night * 2 > s.n ? nightScale : dayScale, avg);
     }
