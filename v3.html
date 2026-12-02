@@ -529,6 +529,9 @@
         .heatmap { display: grid; grid-template-columns: auto repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; font-size: var(--fs-note); color: var(--text-muted); }
         .heatmap .hm-day { padding-right: 8px; white-space: nowrap; text-align: right; }
         .heatmap .hm-cell { height: 26px; border-radius: 3px; background: #1e293b; }
+        .heatmap.month .hm-cell { height: 14px; border-radius: 2px; }
+        .heatmap.month { gap: 1px; }
+        .heatmap-controls { display: flex; gap: 8px; flex: none; }
         .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
         @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
         .light-track { background: linear-gradient(90deg, #0b1d3d, #1d4ed8 45%, #60a5fa); }
@@ -538,7 +541,7 @@
         .card.light > .temperature-range { grid-column: 1 / -1; }
         .light-range .temperature-endpoints strong { color: #bfdbfe; }
         .light-range .temperature-endpoints > :last-child strong { color: #fde68a; }
-        .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 45%, #9ca3af 55%, #facc15 80%, #fef08a); }
+        .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 10%, #f0f9ff 45%, #9ca3af 55%, #facc15 80%, #fef08a); }
         .hum-track { background: linear-gradient(90deg, #fdba74, #5eead4 50%, #60a5fa); }
         .hum-track:has([hidden]) { background: #334155; }
         .card.hum { grid-column: 1 / -1; }
@@ -691,7 +694,7 @@
     </div>
 
     <div class="panel" id="heatmap-panel">
-        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Wochenübersicht <span class="sensor">Stundenmittel</span></h2><select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option></select></div>
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="heatmap-title">Wochenübersicht</span> <span class="sensor">Stundenmittel</span></h2><span class="heatmap-controls"><select id="heatmapSpan" aria-label="Heatmap Zeitraum" onchange="renderHeatmap()"><option value="week">Woche</option><option value="month">Monat</option></select> <select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option></select></span></div>
         <div id="heatmap" class="heatmap" role="img" aria-label="Heatmap der letzten sieben Tage nach Stunden"></div>
         <div class="temp-scale" aria-hidden="true"><span id="heatmap-min">−10 °C</span><div class="temp-scale-bar" id="heatmap-bar"></div><span id="heatmap-max">40 °C</span></div>
         <p class="period-note heatmap-help" id="heatmap-help"></p>
@@ -2507,12 +2510,15 @@ function renderHeatmap() {
     bar.classList.toggle('hum', kind === 'hum');
     bar.classList.toggle('light', light);
     document.getElementById('heatmap-help').textContent = (light
-        ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau) ist das Messgerät empfindlicher eingestellt: dunkles Marineblau ist sehr dunkel, helles Blau die hellste Nachtstunde der Woche. Tagsüber ist Grau bewölkt und Gelb Sonne. '
+        ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau) ist das Messgerät empfindlicher eingestellt: dunkles Marineblau ist sehr dunkel, Hellblau schon etwas Licht (zum Beispiel Straßenlaterne oder Mond), Weiß die hellste Nachtstunde der Woche. Nachts sind die Farben stark verstärkt, damit kleine Unterschiede sichtbar werden. Tagsüber ist Grau bewölkt und Gelb Sonne. '
         : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
         : 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Temperatur in dieser Stunde: Violett und Blau sind kalt, Türkis kühl, Gelb mild und Orange bis Rot warm bis heiß. ')
         + (light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.';
+    const days = document.getElementById('heatmapSpan').value === 'month' ? 30 : 7;
+    document.getElementById('heatmap-title').textContent = days === 30 ? 'Monatsübersicht' : 'Wochenübersicht';
+    box.classList.toggle('month', days === 30);
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    const startMs = today.getTime() - 6 * 86400000;
+    const startMs = today.getTime() - (days - 1) * 86400000;
     const sums = new Map();
     for (const e of entries) {
         const t = e.date.getTime();
@@ -2530,7 +2536,9 @@ function renderHeatmap() {
             return { lo, hi: hi > lo ? hi : lo + 1 };
         };
         const nr = range(true);
-        const nightScale = [{ t: nr.lo, color: '#16305e' }, { t: nr.hi, color: '#7dd3fc' }];
+        // Nachts etwa 7,5-fach empfindlicher: Hellblau ist schon bei einem Siebtel des Bereichs erreicht, darüber Weiß.
+        const nightTop = nr.lo + (nr.hi - nr.lo) / 7.5;
+        const nightScale = [{ t: nr.lo, color: '#16305e' }, { t: nightTop, color: '#7dd3fc' }, { t: nr.hi, color: '#f0f9ff' }];
         const dayScale = [{ t: 0, color: '#6b7280' }, { t: LICHT_SONNE_ROH - 1, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH, color: '#facc15' }, { t: LICHT_SONNE_ROH * 4, color: '#fef08a' }];
         colorOf = (avg, s) => scaleColorAt(s.night * 2 > s.n ? nightScale : dayScale, avg);
     }
@@ -2538,7 +2546,7 @@ function renderHeatmap() {
     const add = (cls, text) => { const el = document.createElement('div'); el.className = cls; if (text) el.textContent = text; frag.appendChild(el); return el; };
     add('hm-day');
     for (let h = 0; h < 24; h++) add('hm-hour', h % 3 === 0 ? String(h).padStart(2, '0') : '');
-    for (let day = 0; day < 7; day++) {
+    for (let day = 0; day < days; day++) {
         const date = new Date(startMs + day * 86400000);
         add('hm-day', date.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }));
         for (let h = 0; h < 24; h++) {
