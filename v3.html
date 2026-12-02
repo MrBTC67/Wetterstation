@@ -2496,7 +2496,8 @@ function renderHeatmap() {
     const kind = document.getElementById('heatmapKind').value;
     const light = kind === 'light';
     const entries = light ? (sparkSource.light || []) : kind === 'hum' ? sparkSource.hum : sparkSource.temp;
-    let scale = kind === 'hum' ? HUMIDITY_SCALE : TEMP_SCALE;
+    // Feuchte in der Heatmap: derselbe Farbverlauf, aber auf 30 bis 100 % gestreckt (unter 30 % kommt praktisch nie vor).
+    let scale = kind === 'hum' ? HUMIDITY_SCALE.map(p => ({ t: 30 + p.t * 0.7, color: p.color })) : TEMP_SCALE;
     const unit = kind === 'hum' ? '%' : '°C';
     if (!light) {
         const first = scale[0].t, last = scale[scale.length - 1].t;
