@@ -526,6 +526,36 @@
             border: 2px solid #fff; border-radius: 50%; background: #10232c;
             box-shadow: 0 0 8px #fff8;
         }
+        .heatmap { display: grid; grid-template-columns: auto repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; font-size: var(--fs-note); color: var(--text-muted); }
+        .heatmap .hm-day { padding-right: 8px; white-space: nowrap; text-align: right; }
+        .heatmap .hm-cell { height: 26px; border-radius: 3px; background: #1e293b; }
+        .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
+        @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
+        .light-track { background: linear-gradient(90deg, #0b1d3d, #1d4ed8 45%, #60a5fa); }
+        .light-track.day { background: linear-gradient(90deg, #9ca3af, #facc15); }
+        .light-track:has([hidden]) { background: #334155; }
+        .light-range { margin-top: 8px; min-width: 0; }
+        .card.light > .temperature-range { grid-column: 1 / -1; }
+        .light-range .temperature-endpoints strong { color: #bfdbfe; }
+        .light-range .temperature-endpoints > :last-child strong { color: #fde68a; }
+        .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 45%, #9ca3af 55%, #facc15 80%, #fef08a); }
+        .hum-track { background: linear-gradient(90deg, #fdba74, #5eead4 50%, #60a5fa); }
+        .hum-track:has([hidden]) { background: #334155; }
+        .card.hum { grid-column: 1 / -1; }
+        .card.hum > .temperature-range { grid-column: 1 / -1; margin-top: 8px; min-width: 0; }
+        @media (min-width: 600px) {
+            .card.hum { grid-template-columns: auto minmax(130px, 1fr) minmax(0, 3fr); }
+            .card.hum > #hum-display { grid-column: 1 / 3; grid-row: 2; }
+            .card.hum > .temperature-range {
+                grid-column: 3; grid-row: 2; align-self: center;
+                margin: 0 6px 0 12px;
+            }
+        }
+        @media (max-width: 599px) {
+            .card.hum { grid-template-columns: auto minmax(0, 1fr); }
+            .card.hum > .card-icon { grid-column: 1; grid-row: 1; }
+            .card.hum > h3 { grid-column: 2; grid-row: 1; }
+        }
         .temperature-endpoints { display: flex; justify-content: space-between; gap: 12px; }
         .temperature-endpoints strong { font-variant-numeric: tabular-nums; color: #bfdbfe; }
         .temperature-endpoints > :last-child { text-align: right; }
@@ -594,12 +624,23 @@
         </div>
     </div>
 
-    <div class="stats four">
+    <div class="stats">
         <div id="card-hum" class="card hum">
             <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5L12 2 8.1 9.5C6.1 11.1 5 13 5 15a7 7 0 0 0 7 7Z"></path></svg>
             <h3>Feuchte</h3>
             <div id="hum-display" class="val-display accent-text"><span id="curr-hum">--</span><span class="unit">%</span><span id="hum-trend" class="trend-arrow">→</span></div>
+            <div class="temperature-range hum-range">
+                <div class="period-note minmax-period">Zeitraum: --</div>
+                <div class="temperature-track hum-track" aria-hidden="true"><span id="hum-marker" class="temperature-marker" hidden></span></div>
+                <div class="temperature-endpoints">
+                    <div><strong>Min. <span id="min-hum-val">--</span> %</strong><div class="period-note" id="min-hum-time"></div></div>
+                    <div><strong>Max. <span id="max-hum-val">--</span> %</strong><div class="period-note" id="max-hum-time"></div></div>
+                </div>
+            </div>
         </div>
+    </div>
+
+    <div class="stats three">
         <div id="rainCard" class="card rain">
             <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 14.89c0-4 5-9 8-9s8 5 8 9a8 8 0 0 1-16 0ZM5 18l1.5-1.5M10 20l1.5-1.5M15 18l1.5-1.5"></path></svg>
             <h3>Regen l/m²</h3>
@@ -625,6 +666,10 @@
             <div id="light-display" class="val-display"><span id="curr-light">--</span></div>
             <div class="period-note" id="light-note">noch keine Werte</div>
             <div class="period-note">Nachts automatisch empfindlicher</div>
+            <div class="temperature-range light-range">
+                <div class="temperature-track light-track" aria-hidden="true"><span id="light-marker" class="temperature-marker" hidden></span></div>
+                <div class="temperature-endpoints"><div><strong id="light-min">--</strong><div class="period-note" id="light-min-time" title="Dunkelster Wert der letzten 24 Stunden"></div></div><div><strong id="light-max">--</strong><div class="period-note" id="light-max-time" title="Hellster Wert der letzten 24 Stunden"></div></div></div>
+            </div>
         </div>
     </div>
 
@@ -643,6 +688,13 @@
         <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #5eead4;"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5L12 2 8.1 9.5C6.1 11.1 5 13 5 15a7 7 0 0 0 7 7Z"/></svg>Feuchte <span class="sensor">SHT31</span></h2><select id="humidityPeriod" aria-label="Zeitraum Feuchte" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="humidityChart"></canvas></div>
         <div class="temp-scale" aria-hidden="true"><span>0 %</span><div class="temp-scale-bar hum"></div><span>100 %</span></div>
+    </div>
+
+    <div class="panel" id="heatmap-panel">
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Wochenübersicht <span class="sensor">Stundenmittel</span></h2><select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option></select></div>
+        <div id="heatmap" class="heatmap" role="img" aria-label="Heatmap der letzten sieben Tage nach Stunden"></div>
+        <div class="temp-scale" aria-hidden="true"><span id="heatmap-min">−10 °C</span><div class="temp-scale-bar" id="heatmap-bar"></div><span id="heatmap-max">40 °C</span></div>
+        <p class="period-note heatmap-help" id="heatmap-help"></p>
     </div>
 
     <section class="rain-section panel">
@@ -1399,7 +1451,8 @@ async function fetchData() {
         const sensorPeriods = [tempPeriodValue, humidityPeriodValue, pressurePeriodValue];
         const loadSensor = async (channel, index) => {
             const query = ['all', '30', '168', '336'].includes(sensorPeriods[index]) ||
-                (channel === 'humidity' && ['all', '30', '168', '336'].includes(tempPeriodValue))
+                (channel === 'humidity' && ['all', '30', '168', '336'].includes(tempPeriodValue)) ||
+                channel === 'temperature' || channel === 'humidity' // Wochen-Heatmap braucht 7 Tage
                 ? FULL_QUERY : FETCH_QUERY_SENSOR;
             const entries = await Promise.all(sensorSources.map(async source => {
                 const url = `${DATA_BASES[source]}/${channel}.json`;
@@ -1460,6 +1513,7 @@ async function fetchData() {
 
         updateUI(entriesT, entriesH, entriesHChart, entriesP, entriesPChart, entriesR_current, entriesR_selected, rainPeriod.start, rainPeriod.end, tempPeriod.chartHours, humidityPeriod.chartHours, rainPeriod.chartHours, pressurePeriod.chartHours, archiveYear ? 'year' : rainPeriodValue, prevMonthStats, yearRainFromMonths, entriesP_all, weekRainFromMonths);
         sparkSource = { temp: entriesT_all, hum: entriesH_all, pres: entriesP_all };
+        renderHeatmap();
         renderSparklines();
         linkCursors();
         await loadExtras(now, sensorSources);
@@ -1524,7 +1578,23 @@ async function fetchData() {
         humDisplayEl.classList.remove('accent-text', 'status-good', 'status-warn', 'status-crit');
         applyDynamicCardTheme('card-hum', 'hum-display');
         setValueWithFlash('curr-hum', lastH.toFixed(0));
-    } else setValueWithFlash('curr-hum', '--');
+        const minH = entriesH.reduce((m, e) => (e.value < m.value ? e : m), entriesH[0]);
+        const maxH = entriesH.reduce((m, e) => (e.value > m.value ? e : m), entriesH[0]);
+        const hhmm = d => `um ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
+        setValueWithFlash('min-hum-val', minH.value.toFixed(0));
+        setValueWithFlash('max-hum-val', maxH.value.toFixed(0));
+        document.getElementById('min-hum-time').textContent = hhmm(minH.date);
+        document.getElementById('max-hum-time').textContent = hhmm(maxH.date);
+        const humSpread = maxH.value - minH.value;
+        const humMarker = document.getElementById('hum-marker');
+        humMarker.hidden = false;
+        humMarker.style.setProperty('--temperature-position', `${humSpread > 0 ? (lastH - minH.value) * 100 / humSpread : 50}%`);
+    } else {
+        setValueWithFlash('curr-hum', '--');
+        ['min-hum-val', 'max-hum-val'].forEach(id => setValueWithFlash(id, '--'));
+        ['min-hum-time', 'max-hum-time'].forEach(id => { document.getElementById(id).textContent = ''; });
+        document.getElementById('hum-marker').hidden = true;
+    }
     renderHumidityChart(entriesHChart, humidityHoursPeriod);
     if (entriesH.length > 0 && entriesT.length > 0) {
         const humidityBySource = {
@@ -2000,7 +2070,7 @@ function renderMainChart(ent, hrs) {
                 x: timeAxis(ent, periodBounds.temp)
             }
         },
-        plugins: [minMaxPlugin, crosshairPlugin, dewRiskZones]
+        plugins: [solarBandPlugin, minMaxPlugin, crosshairPlugin, dewRiskZones]
     });
 }
 
@@ -2416,6 +2486,75 @@ function getRatePerHour(series) {
     return hours > 0 ? (last.value - first.value) / hours : 0;
 }
 
+// Wochen-Heatmap: letzte 7 Kalendertage (Ortszeit) mal 24 Stunden, Farbe = Stundenmittel auf der festen Skala.
+function renderHeatmap() {
+    const box = document.getElementById('heatmap');
+    if (!box || !sparkSource) return;
+    const kind = document.getElementById('heatmapKind').value;
+    const light = kind === 'light';
+    const entries = light ? (sparkSource.light || []) : kind === 'hum' ? sparkSource.hum : sparkSource.temp;
+    let scale = kind === 'hum' ? HUMIDITY_SCALE : TEMP_SCALE;
+    const unit = kind === 'hum' ? '%' : '°C';
+    if (!light) {
+        const first = scale[0].t, last = scale[scale.length - 1].t;
+        document.getElementById('heatmap-min').textContent = `${first} ${unit}`.replace('-', '−');
+        document.getElementById('heatmap-max').textContent = `${last} ${unit}`;
+    } else {
+        document.getElementById('heatmap-min').textContent = 'dunkel';
+        document.getElementById('heatmap-max').textContent = 'hell';
+    }
+    const bar = document.getElementById('heatmap-bar');
+    bar.classList.toggle('hum', kind === 'hum');
+    bar.classList.toggle('light', light);
+    document.getElementById('heatmap-help').textContent = (light
+        ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau) ist das Messgerät empfindlicher eingestellt: dunkles Marineblau ist sehr dunkel, helles Blau die hellste Nachtstunde der Woche. Tagsüber ist Grau bewölkt und Gelb Sonne. '
+        : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
+        : 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Temperatur in dieser Stunde: Violett und Blau sind kalt, Türkis kühl, Gelb mild und Orange bis Rot warm bis heiß. ')
+        + (light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.';
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const startMs = today.getTime() - 6 * 86400000;
+    const sums = new Map();
+    for (const e of entries) {
+        const t = e.date.getTime();
+        if (t < startMs || !Number.isFinite(e.value)) continue;
+        const d = new Date(e.date); const key = Math.floor((t - startMs) / 86400000) * 24 + d.getHours();
+        const s = sums.get(key) || { sum: 0, n: 0, night: 0 };
+        s.sum += e.value; s.n++; if (e.stage === 'nacht') s.night++; sums.set(key, s);
+    }
+    // Helligkeit: Nacht- und Tagstufe messen verschieden empfindlich, daher je eine eigene Farbskala.
+    let colorOf = avg => scaleColorAt(scale, avg);
+    if (light) {
+        const range = night => {
+            const v = [...sums.values()].filter(s => (s.night * 2 > s.n) === night).map(s => s.sum / s.n);
+            const lo = v.reduce((a, b) => Math.min(a, b), Infinity), hi = v.reduce((a, b) => Math.max(a, b), -Infinity);
+            return { lo, hi: hi > lo ? hi : lo + 1 };
+        };
+        const nr = range(true);
+        const nightScale = [{ t: nr.lo, color: '#16305e' }, { t: nr.hi, color: '#7dd3fc' }];
+        const dayScale = [{ t: 0, color: '#6b7280' }, { t: LICHT_SONNE_ROH - 1, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH, color: '#facc15' }, { t: LICHT_SONNE_ROH * 4, color: '#fef08a' }];
+        colorOf = (avg, s) => scaleColorAt(s.night * 2 > s.n ? nightScale : dayScale, avg);
+    }
+    const frag = document.createDocumentFragment();
+    const add = (cls, text) => { const el = document.createElement('div'); el.className = cls; if (text) el.textContent = text; frag.appendChild(el); return el; };
+    add('hm-day');
+    for (let h = 0; h < 24; h++) add('hm-hour', h % 3 === 0 ? String(h).padStart(2, '0') : '');
+    for (let day = 0; day < 7; day++) {
+        const date = new Date(startMs + day * 86400000);
+        add('hm-day', date.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }));
+        for (let h = 0; h < 24; h++) {
+            const cell = add('hm-cell');
+            const s = sums.get(day * 24 + h);
+            if (!s) continue;
+            const avg = s.sum / s.n;
+            cell.style.background = colorOf(avg, s);
+            cell.title = `${date.toLocaleDateString('de-DE')} ${String(h).padStart(2, '0')}:00 Uhr: ` + (light
+                ? `${formatRaw(avg)} (${s.night * 2 > s.n ? 'Nachtstufe' : 'Tagstufe'})`
+                : `${avg.toFixed(1).replace('.', ',')} ${unit}`);
+        }
+    }
+    box.replaceChildren(frag);
+}
+
 // Farbe der Diagrammskala (Stützpunkte, dazwischen interpoliert) für einen Wert.
 function scaleColorAt(scale, value) {
     if (!Number.isFinite(value)) return null;
@@ -2727,10 +2866,31 @@ const solarBandPlugin = {
     }
 };
 
+// Lichtbalken: aktueller Wert zwischen dunkelstem und hellstem Wert der letzten 24 Std, nur innerhalb derselben Stufe
+// (Nacht oder Tag), weil beide Stufen verschieden empfindlich sind.
+function setLightBar(last, all) {
+    const marker = document.getElementById('light-marker');
+    const track = marker.parentElement;
+    if (!last || !all) { marker.hidden = true; return; }
+    const since = last.date.getTime() - 86400000;
+    const night = last.stage === 'nacht';
+    const entries = all.filter(e => e.date.getTime() >= since && (e.stage === 'nacht') === night && Number.isFinite(e.value));
+    const minE = entries.reduce((a, b) => (b.value < a.value ? b : a), entries[0] || last);
+    const maxE = entries.reduce((a, b) => (b.value > a.value ? b : a), entries[0] || last);
+    const lo = minE.value, hi = maxE.value;
+    track.classList.toggle('day', !night);
+    document.getElementById('light-min').textContent = formatRaw(lo);
+    document.getElementById('light-max').textContent = formatRaw(hi);
+    document.getElementById('light-min-time').textContent = `um ${timeOfDay(minE.date)}`;
+    document.getElementById('light-max-time').textContent = `um ${timeOfDay(maxE.date)}`;
+    marker.hidden = false;
+    marker.style.setProperty('--temperature-position', `${hi > lo ? (last.value - lo) * 100 / (hi - lo) : 50}%`);
+}
+
 const EXTRA_CHARTS = [
     { channel: 'light', chart: 'lightChart', select: 'lightPeriod', label: 'Helligkeit',
       format: formatRaw, plugin: solarBandPlugin,
-      card: last => last
+      card: (last, all) => (setLightBar(last, all), last)
           ? setExtraCard('light', formatRaw(last.value), `${last.stage === 'nacht' ? 'Nachtstufe' : 'Tagstufe'} · ${timeOfDay(last.date)}`,
               last.stage === 'nacht' ? '#60a5fa' : (last.value >= LICHT_SONNE_ROH ? '#facc15' : LICHT_BEWOELKT_FARBE))
           : setExtraCard('light', '--', 'noch keine Werte'),
@@ -2756,14 +2916,16 @@ async function loadExtras(now, sources) {
     await Promise.all(EXTRA_CHARTS.map(async cfg => {
         const value = document.getElementById(cfg.select).value;
         const period = getPeriodConfig(value, now);
-        const query = ['all', '30', '168', '336'].includes(value) ? FULL_QUERY : FETCH_QUERY_SENSOR;
+        // Die Wochen-Heatmap braucht für die Helligkeit 7 Tage.
+        const query = ['all', '30', '168', '336'].includes(value) || cfg.channel === 'light' ? FULL_QUERY : FETCH_QUERY_SENSOR;
         const lists = await Promise.all(sources.map(async source => {
             try { return sensorEntries(await fetchIncremental(`${DATA_BASES[source]}/${cfg.channel}.json`, query), source); }
             catch (error) { console.warn(cfg.label, error); return []; }
         }));
         const all = lists.flat().sort((a, b) => a.date - b.date);
         const last = all[all.length - 1];
-        cfg.card(last);
+        cfg.card(last, all);
+        if (cfg.channel === 'light' && sparkSource) { sparkSource.light = all; renderHeatmap(); }
         cfg.stats?.(all, period);
         if (cfg.now) document.getElementById(cfg.now).textContent = last ? cfg.format(last.value) : 'noch keine Werte';
         renderExtraChart(cfg, all.filter(e => e.date >= period.start && e.date <= period.end), period);
@@ -2907,7 +3069,7 @@ function linkCardsToCharts() {
 // Nach-oben-Pfeil: sichtbar, sobald die untere Kartenreihe über dem Bildrand verschwunden ist.
 function setupToTop() {
     const button = document.getElementById('to-top');
-    const cards = document.querySelector('.stats.four');
+    const cards = document.querySelector('.stats.three');
     const update = () => button.classList.toggle('show', cards.getBoundingClientRect().bottom < 0);
     window.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
