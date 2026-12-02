@@ -534,6 +534,7 @@
         .heatmap-controls { display: flex; gap: 8px; flex: none; }
         .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
         @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
+        .temp-scale-bar.rain { background: linear-gradient(90deg, #1b3a4b, #67e8f9 12%, #3b82f6 35%, #6366f1 65%, #a855f7); }
         .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 10%, #f0f9ff 45%, #9ca3af 55%, #facc15 80%, #fef08a); }
         .hum-track { background: linear-gradient(90deg, #fdba74, #5eead4 50%, #60a5fa); }
         .hum-track:has([hidden]) { background: #334155; }
@@ -683,7 +684,7 @@
     </div>
 
     <div class="panel" id="heatmap-panel">
-        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="heatmap-title">Wochenübersicht</span> <span class="sensor">Stundenmittel</span></h2><span class="heatmap-controls"><select id="heatmapSpan" aria-label="Heatmap Zeitraum" onchange="renderHeatmap()"><option value="week">Woche</option><option value="month">Monat</option></select> <select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option></select></span></div>
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="heatmap-title">Wochenübersicht</span> <span class="sensor">Stundenmittel</span></h2><span class="heatmap-controls"><select id="heatmapSpan" aria-label="Heatmap Zeitraum" onchange="renderHeatmap()"><option value="week">Woche</option><option value="month">Monat</option></select> <select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option><option value="rain">Regen</option></select></span></div>
         <div id="heatmap" class="heatmap" role="img" aria-label="Heatmap der letzten sieben Tage nach Stunden"></div>
         <div class="temp-scale" aria-hidden="true"><span id="heatmap-min">−10 °C</span><div class="temp-scale-bar" id="heatmap-bar"></div><span id="heatmap-max">40 °C</span></div>
         <p class="period-note heatmap-help" id="heatmap-help"></p>
@@ -1504,7 +1505,7 @@ async function fetchData() {
         const weekRainFromMonths = getWeekRainAmount(yearMonthData.flatMap(md => parseRainEntries(md)), now);
 
         updateUI(entriesT, entriesH, entriesHChart, entriesP, entriesPChart, entriesR_current, entriesR_selected, rainPeriod.start, rainPeriod.end, tempPeriod.chartHours, humidityPeriod.chartHours, rainPeriod.chartHours, pressurePeriod.chartHours, archiveYear ? 'year' : rainPeriodValue, prevMonthStats, yearRainFromMonths, entriesP_all, weekRainFromMonths);
-        sparkSource = { temp: entriesT_all, hum: entriesH_all, pres: entriesP_all };
+        sparkSource = { temp: entriesT_all, hum: entriesH_all, pres: entriesP_all, rain: rainHeatEntries(rainMonthData) };
         renderHeatmap();
         renderSparklines();
         linkCursors();
@@ -2478,17 +2479,41 @@ function getRatePerHour(series) {
     return hours > 0 ? (last.value - first.value) / hours : 0;
 }
 
+// Regen-Heatmap: Stundensumme in l/m². Dunkles Blaugrau trocken, Hellblau leicht, Blau bis Violett stark.
+const RAIN_HEATMAP_SCALE = [
+    { t: 0, color: '#1b3a4b' },
+    { t: 0.2, color: '#67e8f9' },
+    { t: 1, color: '#3b82f6' },
+    { t: 3, color: '#6366f1' },
+    { t: 8, color: '#a855f7' }
+];
+
+// Regen je Messpunkt: Zuwachs des Monatszählers seit dem vorigen Messpunkt (l/m²), Zählerrücksetzer wie in buildMonthSeries.
+function rainHeatEntries(months) {
+    const out = [];
+    for (const monthData of months || []) {
+        const series = buildMonthSeries(parseRainEntries(monthData));
+        for (let i = 1; i < series.length; i++) out.push({ date: series[i].date, value: Math.max(0, series[i].value - series[i - 1].value) });
+    }
+    return out;
+}
+
 // Wochen-Heatmap: letzte 7 Kalendertage (Ortszeit) mal 24 Stunden, Farbe = Stundenmittel auf der festen Skala.
 function renderHeatmap() {
     const box = document.getElementById('heatmap');
     if (!box || !sparkSource) return;
     const kind = document.getElementById('heatmapKind').value;
     const light = kind === 'light';
-    const entries = light ? (sparkSource.light || []) : kind === 'hum' ? sparkSource.hum : sparkSource.temp;
+    const rain = kind === 'rain';
+    const entries = rain ? (sparkSource.rain || []) : light ? (sparkSource.light || []) : kind === 'hum' ? sparkSource.hum : sparkSource.temp;
     // Feuchte in der Heatmap: derselbe Farbverlauf, aber auf 30 bis 100 % gestreckt (unter 30 % kommt praktisch nie vor).
     let scale = kind === 'hum' ? HUMIDITY_SCALE.map(p => ({ t: 30 + p.t * 0.7, color: p.color })) : TEMP_SCALE;
     const unit = kind === 'hum' ? '%' : '°C';
-    if (!light) {
+    if (rain) {
+        scale = RAIN_HEATMAP_SCALE;
+        document.getElementById('heatmap-min').textContent = 'trocken';
+        document.getElementById('heatmap-max').textContent = `${scale[scale.length - 1].t} l/m² pro Std`;
+    } else if (!light) {
         const first = scale[0].t, last = scale[scale.length - 1].t;
         document.getElementById('heatmap-min').textContent = `${first} ${unit}`.replace('-', '−');
         document.getElementById('heatmap-max').textContent = `${last} ${unit}`;
@@ -2499,11 +2524,13 @@ function renderHeatmap() {
     const bar = document.getElementById('heatmap-bar');
     bar.classList.toggle('hum', kind === 'hum');
     bar.classList.toggle('light', light);
-    document.getElementById('heatmap-help').textContent = (light
-        ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau) ist das Messgerät empfindlicher eingestellt: dunkles Marineblau ist sehr dunkel, Hellblau schon etwas Licht (zum Beispiel Straßenlaterne oder Mond), Weiß die hellste Nachtstunde der Woche. Nachts sind die Farben stark verstärkt, damit kleine Unterschiede sichtbar werden. Tagsüber ist Grau bewölkt und Gelb Sonne. '
+    bar.classList.toggle('rain', rain);
+    document.getElementById('heatmap-help').textContent = (rain
+        ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt, wie viel Regen in dieser Stunde gefallen ist (1 l/m² entspricht 1 mm Regenhöhe): Dunkles Blaugrau ist trocken, Hellblau leichter Regen, Blau bis Violett starker Regen. '
+        : light ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau) ist das Messgerät empfindlicher eingestellt: dunkles Marineblau ist sehr dunkel, Hellblau schon etwas Licht (zum Beispiel Straßenlaterne oder Mond), Weiß die hellste Nachtstunde der Woche. Nachts sind die Farben stark verstärkt, damit kleine Unterschiede sichtbar werden. Tagsüber ist Grau bewölkt und Gelb Sonne. '
         : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
         : 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Temperatur in dieser Stunde: Violett und Blau sind kalt, Türkis kühl, Gelb mild und Orange bis Rot warm bis heiß. ')
-        + (light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.';
+        + (rain ? 'So erkennst du auf einen Blick, wann es geregnet hat und zu welchen Tageszeiten es meist regnet. ' : light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.';
     const days = document.getElementById('heatmapSpan').value === 'month' ? 30 : 7;
     document.getElementById('heatmap-title').textContent = days === 30 ? 'Monatsübersicht' : 'Wochenübersicht';
     box.classList.toggle('month', days === 30);
@@ -2543,10 +2570,12 @@ function renderHeatmap() {
             const cell = add('hm-cell');
             const s = sums.get(day * 24 + h);
             if (!s) continue;
-            const avg = s.sum / s.n;
-            cell.style.background = colorOf(avg, s);
-            cell.title = `${date.toLocaleDateString('de-DE')} ${String(h).padStart(2, '0')}:00 Uhr: ` + (light
-                ? `${formatRaw(avg)} (${s.night * 2 > s.n ? 'Nachtstufe' : 'Tagstufe'})`
+            const avg = rain ? s.sum : s.sum / s.n;
+            cell.style.background = rain ? scaleColorAt(RAIN_HEATMAP_SCALE, avg) : colorOf(avg, s);
+            cell.title = `${date.toLocaleDateString('de-DE')} ${String(h).padStart(2, '0')}:00 Uhr: ` + (rain
+                ? `${avg.toFixed(2).replace('.', ',')} l/m²`
+                : light
+                ?`${formatRaw(avg)} (${s.night * 2 > s.n ? 'Nachtstufe' : 'Tagstufe'})`
                 : `${avg.toFixed(1).replace('.', ',')} ${unit}`);
         }
     }
