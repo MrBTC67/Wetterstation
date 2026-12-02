@@ -534,13 +534,6 @@
         .heatmap-controls { display: flex; gap: 8px; flex: none; }
         .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
         @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
-        .light-track { background: linear-gradient(90deg, #0b1d3d, #1d4ed8 45%, #60a5fa); }
-        .light-track.day { background: linear-gradient(90deg, #9ca3af, #facc15); }
-        .light-track:has([hidden]) { background: #334155; }
-        .light-range { margin-top: 8px; min-width: 0; }
-        .card.light > .temperature-range { grid-column: 1 / -1; }
-        .light-range .temperature-endpoints strong { color: #bfdbfe; }
-        .light-range .temperature-endpoints > :last-child strong { color: #fde68a; }
         .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 10%, #f0f9ff 45%, #9ca3af 55%, #facc15 80%, #fef08a); }
         .hum-track { background: linear-gradient(90deg, #fdba74, #5eead4 50%, #60a5fa); }
         .hum-track:has([hidden]) { background: #334155; }
@@ -669,10 +662,6 @@
             <div id="light-display" class="val-display"><span id="curr-light">--</span></div>
             <div class="period-note" id="light-note">noch keine Werte</div>
             <div class="period-note">Nachts automatisch empfindlicher</div>
-            <div class="temperature-range light-range">
-                <div class="temperature-track light-track" aria-hidden="true"><span id="light-marker" class="temperature-marker" hidden></span></div>
-                <div class="temperature-endpoints"><div><strong id="light-min">--</strong><div class="period-note" id="light-min-time" title="Dunkelster Wert der letzten 24 Stunden"></div></div><div><strong id="light-max">--</strong><div class="period-note" id="light-max-time" title="Hellster Wert der letzten 24 Stunden"></div></div></div>
-            </div>
         </div>
     </div>
 
@@ -2875,31 +2864,10 @@ const solarBandPlugin = {
     }
 };
 
-// Lichtbalken: aktueller Wert zwischen dunkelstem und hellstem Wert der letzten 24 Std, nur innerhalb derselben Stufe
-// (Nacht oder Tag), weil beide Stufen verschieden empfindlich sind.
-function setLightBar(last, all) {
-    const marker = document.getElementById('light-marker');
-    const track = marker.parentElement;
-    if (!last || !all) { marker.hidden = true; return; }
-    const since = last.date.getTime() - 86400000;
-    const night = last.stage === 'nacht';
-    const entries = all.filter(e => e.date.getTime() >= since && (e.stage === 'nacht') === night && Number.isFinite(e.value));
-    const minE = entries.reduce((a, b) => (b.value < a.value ? b : a), entries[0] || last);
-    const maxE = entries.reduce((a, b) => (b.value > a.value ? b : a), entries[0] || last);
-    const lo = minE.value, hi = maxE.value;
-    track.classList.toggle('day', !night);
-    document.getElementById('light-min').textContent = formatRaw(lo);
-    document.getElementById('light-max').textContent = formatRaw(hi);
-    document.getElementById('light-min-time').textContent = `um ${timeOfDay(minE.date)}`;
-    document.getElementById('light-max-time').textContent = `um ${timeOfDay(maxE.date)}`;
-    marker.hidden = false;
-    marker.style.setProperty('--temperature-position', `${hi > lo ? (last.value - lo) * 100 / (hi - lo) : 50}%`);
-}
-
 const EXTRA_CHARTS = [
     { channel: 'light', chart: 'lightChart', select: 'lightPeriod', label: 'Helligkeit',
       format: formatRaw, plugin: solarBandPlugin,
-      card: (last, all) => (setLightBar(last, all), last)
+      card: last => last
           ? setExtraCard('light', formatRaw(last.value), `${last.stage === 'nacht' ? 'Nachtstufe' : 'Tagstufe'} · ${timeOfDay(last.date)}`,
               last.stage === 'nacht' ? '#60a5fa' : (last.value >= LICHT_SONNE_ROH ? '#facc15' : LICHT_BEWOELKT_FARBE))
           : setExtraCard('light', '--', 'noch keine Werte'),
