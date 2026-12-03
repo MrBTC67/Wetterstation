@@ -534,7 +534,12 @@
         .heatmap.month { gap: 1px; }
         .heatmap-controls { display: flex; gap: 8px; flex: none; }
         .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
-        @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
+        @media (max-width: 599px) {
+            #heatmap-panel .section-header { flex-wrap: wrap; }
+            #heatmap-panel .section-header h2 { flex-basis: 100%; }
+            .heatmap .hm-cell { height: 20px; }
+            .heatmap { gap: 1px; }
+        }
         .temp-scale-bar.rain { background: linear-gradient(90deg, var(--heatmap-empty), #67e8f9 12%, #3b82f6 35%, #6366f1 65%, #a855f7); }
         .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 14%, #374151 22%, #7c899b 48%, #f1f5f9 74%, #facc15 80%, #fef08a); }
         /* Temperatur, Feuchte, Luftdruck: aktueller Wert und Zusatzzeilen mittig in ihrem Bereich statt links. */
@@ -721,7 +726,7 @@
     </div>
 
     <div class="panel" id="heatmap-panel">
-        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="heatmap-title">Wochenübersicht</span> <span class="sensor">Stundenmittel</span></h2><span class="heatmap-controls"><select id="heatmapSpan" aria-label="Heatmap Zeitraum" onchange="renderHeatmap()"><option value="week">Woche</option><option value="month">Monat</option></select> <select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option><option value="rain">Regen</option></select></span></div>
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="heatmap-title">Wochenübersicht</span> <span class="sensor" id="heatmap-aggregation">Stundenmittel</span></h2><span class="heatmap-controls"><select id="heatmapSpan" aria-label="Heatmap Zeitraum" onchange="renderHeatmap()"><option value="week">Woche</option><option value="month">Letzte 30 Tage</option></select> <select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option><option value="rain">Regen</option></select></span></div>
         <div id="heatmap" class="heatmap" role="img" aria-label="Heatmap der letzten sieben Tage nach Stunden"></div>
         <div class="temp-scale" aria-hidden="true"><span id="heatmap-min">−10 °C</span><div class="temp-scale-bar" id="heatmap-bar"></div><span id="heatmap-max">40 °C</span></div>
         <p class="period-note heatmap-help" id="heatmap-help"></p>
@@ -769,7 +774,7 @@
             <tr><th scope="row">Info</th><td id="rain-last-val">--</td></tr>
             <tr><th scope="row">Zeitraum-Summe</th><td id="rain-range-sum-val">--</td></tr>
             <tr><th scope="row">Peak-Zeit</th><td id="rain-peak-time-val">--</td></tr>
-            <tr><th scope="row">Vergleich zur Norm</th><td id="rain-norm-val">--</td></tr>
+            <tr id="rain-norm-row" hidden><th scope="row">Vergleich zur Norm</th><td id="rain-norm-val">--</td></tr>
             <tr><th scope="row">Regenereignis</th><td id="rain-event-val">--</td></tr>
         </tbody>
     </table>
@@ -1329,6 +1334,21 @@ function getRainMonthMeta(now, offset) {
     };
 }
 
+function updateHeatmapMonths(now) {
+    const select = document.getElementById('heatmapSpan');
+    const months = [];
+    for (let offset = 1; offset <= PREVIOUS_MONTHS_TO_SHOW; offset++) {
+        const month = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+        const label = `${monthNames[month.getMonth()]} ${month.getFullYear()}`;
+        months.push(new Option(label, `${month.getFullYear()}-${month.getMonth() + 1}`));
+    }
+    if (select.options[2]?.value === months[0].value) return;
+    const selected = select.value;
+    while (select.options.length > 2) select.remove(2);
+    for (const month of months) select.add(month);
+    select.value = Array.from(select.options).some(option => option.value === selected) ? selected : 'week';
+}
+
 async function loadRainMonth(base, month, current) {
     // Ältere Regenmesser und die V2 verwenden unterschiedliche Schreibweisen für März.
     const names = month.monthName === monthNames[2] ? [month.monthName, 'Maerz'] : [month.monthName];
@@ -1526,6 +1546,7 @@ async function fetchData() {
         ]);
         if (sequence !== fetchSequence) return;
         showRainYears(rainYears, now.getFullYear(), rainPeriodValue);
+        updateHeatmapMonths(now);
         updateContact(entriesT_all[entriesT_all.length - 1]?.date);
 
         const entriesT = entriesT_all.filter(e => e.date >= tempPeriod.start && e.date <= tempPeriod.end);
@@ -1742,23 +1763,23 @@ async function fetchData() {
         setValueWithFlash('week-rain', weekRainFromMonths.toFixed(1));
     }
 
-    const selectedMonthSeries = entriesRSelected.length > 0 ? buildMonthSeries(entriesRSelected) : [];
-    const selectedMonthTotal = selectedMonthSeries.length > 0 ? selectedMonthSeries[selectedMonthSeries.length - 1].value : 0;
-    // Norm: bei "Jahr" die Summe der Monatsnormen bis einschließlich aktuellem Monat.
-    // Nur Monate mit Messdaten zählen, sonst wird die Norm für Zeiten vor Inbetriebnahme mitgerechnet.
-    const yearMonthsWithData = new Set(entriesRSelected.map(e => e.date.getMonth()));
-    const normMonthVal = rainPeriodValue === 'year'
-        ? MONTHLY_RAIN_NORMAL_MM.filter((_, k) => yearMonthsWithData.has(k))
-            .reduce((sum, v) => sum + v, 0)
-        : MONTHLY_RAIN_NORMAL_MM[rainPeriodValue === 'prevMonth' ? (now.getMonth() + 11) % 12 : now.getMonth()] || 0;
-    const normPercent = normMonthVal > 0 ? (selectedMonthTotal / normMonthVal) * 100 : 0;
-    document.getElementById('rain-norm-val').innerText = normMonthVal > 0
-        ? `${selectedMonthTotal.toFixed(1)} / ${normMonthVal.toFixed(1)} l/m² (${normPercent.toFixed(0)}%)`
-        : `${selectedMonthTotal.toFixed(1)} l/m²`;
+    const korrigierteEntries = buildMonthSeries(entriesRSelected);
+    const showNorm = ['30', 'prevMonth', 'year'].includes(rainPeriodValue);
+    document.getElementById('rain-norm-row').hidden = !showNorm;
+    if (showNorm) {
+        // Für die Jahresansicht nur die Monatsnormen der Monate mit Messungen addieren.
+        const monthsWithData = new Set(entriesRSelected.map(e => e.date.getMonth()));
+        const norm = rainPeriodValue === 'year'
+            ? [...monthsWithData].reduce((sum, month) => sum + MONTHLY_RAIN_NORMAL_MM[month], 0)
+            : MONTHLY_RAIN_NORMAL_MM[rainRangeStart.getMonth()];
+        const amount = korrigierteEntries.at(-1)?.value;
+        document.getElementById('rain-norm-val').innerText = amount == null
+            ? 'Keine Messdaten'
+            : `${amount.toFixed(1)} / ${norm.toFixed(1)} l/m² (${(amount / norm * 100).toFixed(0)}%)`;
+    }
 
     // Chart/Rate folgen dem gewählten Dropdown-Zeitraum (inkl. Vormonat).
     if (entriesRSelected.length > 0) {
-        const korrigierteEntries = buildMonthSeries(entriesRSelected);
         const rainFilter = korrigierteEntries.filter(e => e.date >= rainRangeStart && e.date <= rainRangeEnd);
         // Der letzte Messwert vor Beginn des Zeitraums ist der Ausgangspunkt, sonst geht ein Anstieg am Anfang verloren.
         const rainAnchor = korrigierteEntries.filter(e => e.date < rainRangeStart).at(-1);
@@ -2589,12 +2610,21 @@ function renderHeatmap() {
         : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
         : 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Temperatur in dieser Stunde: Violett und Blau sind kalt, Türkis kühl, Gelb mild und Orange bis Rot warm bis heiß. ')
         + (rain ? '' : (light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.');
-    const days = document.getElementById('heatmapSpan').value === 'month' ? 30 : 7;
-    document.getElementById('heatmap-title').textContent = days === 30 ? 'Monatsübersicht' : 'Wochenübersicht';
-    box.classList.toggle('month', days === 30);
-    const start = new Date();
+    const span = document.getElementById('heatmapSpan').value;
+    const [archiveYear, archiveMonth] = span.split('-').map(Number);
+    const archive = Number.isInteger(archiveMonth);
+    const days = archive ? new Date(archiveYear, archiveMonth, 0).getDate() : span === 'month' ? 30 : 7;
+    const title = archive ? `${monthNames[archiveMonth - 1]} ${archiveYear}`
+        : span === 'month' ? 'Monatsübersicht' : 'Wochenübersicht';
+    const aggregation = rain ? 'Stundensumme' : 'Stundenmittel';
+    document.getElementById('heatmap-title').textContent = title;
+    document.getElementById('heatmap-aggregation').textContent = aggregation;
+    const measurement = document.getElementById('heatmapKind').selectedOptions[0].text;
+    box.setAttribute('aria-label', `${title}, ${days} Tage, ${measurement}, ${aggregation}`);
+    box.classList.toggle('month', span !== 'week');
+    const start = archive ? new Date(archiveYear, archiveMonth - 1, 1) : new Date();
     start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - (days - 1));
+    if (!archive) start.setDate(start.getDate() - (days - 1));
     const dayNumber = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
     const startDay = dayNumber(start);
     const sums = new Map();
