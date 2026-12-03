@@ -535,7 +535,7 @@
         .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
         @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
         .temp-scale-bar.rain { background: linear-gradient(90deg, #1b3a4b, #67e8f9 12%, #3b82f6 35%, #6366f1 65%, #a855f7); }
-        .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 14%, #9ca3af 45%, #facc15 78%, #fef08a); }
+        .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 14%, #374151 22%, #7c899b 48%, #f1f5f9 74%, #facc15 80%, #fef08a); }
         /* Temperatur, Feuchte, Luftdruck: aktueller Wert und Zusatzzeilen mittig in ihrem Bereich statt links. */
         .card.temp > .val-display, .card.hum > .val-display, .card.pres > .val-display,
         .card.temp > .dew-secondary, .card.pres > .pres-sub { justify-content: center; }
@@ -1142,9 +1142,17 @@ function findNearestHumidity(tempEntry, humidityEntries, maxDifferenceMs = 5 * 6
     return nearest && Math.abs(nearest.date - tempEntry.date) <= maxDifferenceMs ? nearest : null;
 }
 
-// Markiert Taupunktnähe nur bis 1 °C Abstand; bis 0,8 °C rot, darüber orange. Bewusst dezent.
+// Markiert Taupunktnähe nur bis 1 °C Abstand als fließende Übergänge: orange, zu 0,7 °C hin gleitend rot. Bewusst dezent.
 const DEW_RED_MAX = 0.8;
 const DEW_ORANGE_MAX = 1.0;
+// Stärke 0 bis 1: bei 1 °C Abstand unsichtbar, ab 0,85 °C voll.
+const dewStrength = gap => Math.min(1, Math.max(0, (DEW_ORANGE_MAX - gap) / 0.15));
+function dewColor(gap) {
+    const red = Math.min(1, Math.max(0, (DEW_RED_MAX + 0.1 - gap) / 0.2));
+    const rgb = mixRgb([249, 115, 22], [239, 68, 68], red);
+    const alpha = dewStrength(gap) * (0.14 + 0.06 * (DEW_ORANGE_MAX - gap) / DEW_ORANGE_MAX);
+    return `rgba(${rgb.map(Math.round).join(', ')}, ${alpha.toFixed(3)})`;
+}
 const dewRiskZones = {
     id: 'dewRiskZones',
     beforeDatasetsDraw(chart) {
@@ -1152,33 +1160,47 @@ const dewRiskZones = {
         if (!values || !chart.chartArea || !chart.scales.x) return;
         const points = chart.data.datasets[0].data;
         const { ctx, chartArea, scales } = chart;
-        ctx.save();
-        for (let i = 0; i < values.length; i++) {
-            const rawGap = points[i]?.y == null ? NaN : Number(points[i].y) - Number(values[i]);
-            if (!Number.isFinite(rawGap) || rawGap > DEW_ORANGE_MAX) continue;
-            // Taupunkt über der Temperatur (Sensorabweichung bei Sättigung) zählt wie 0 °C Abstand.
-            const gap = Math.max(0, rawGap);
+        const width = chartArea.right - chartArea.left;
+        if (width <= 0) return;
+        // Taupunkt über der Temperatur (Sensorabweichung bei Sättigung) zählt wie 0 °C Abstand.
+        const gaps = values.map((v, i) => points[i]?.y == null || v == null ? NaN : Math.max(0, Number(points[i].y) - Number(v)));
+        // Leicht über die Nachbarn glätten, damit knappe Werte um 1 °C nicht streifig flackern.
+        const smooth = gaps.map((gap, i) => {
+            if (!Number.isFinite(gap)) return NaN;
+            let sum = 0, weight = 0;
+            [1, 2, 3, 2, 1].forEach((w, k) => { const g = gaps[i + k - 2]; if (Number.isFinite(g)) { sum += w * g; weight += w; } });
+            return sum / weight;
+        });
+        const erase = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+        const paint = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+        let last = 0;
+        const stop = (x, gap) => {
+            last = Math.max(last, Math.min(1, Math.max(0, (x - chartArea.left) / width)));
+            const g = Number.isFinite(gap) ? gap : DEW_ORANGE_MAX;
+            erase.addColorStop(last, `rgba(0, 0, 0, ${dewStrength(g).toFixed(3)})`);
+            paint.addColorStop(last, dewColor(g));
+        };
+        let previous = null;
+        smooth.forEach((gap, i) => {
+            if (!Number.isFinite(gap)) return;
             const x = scales.x.getPixelForValue(points[i].x);
-            // Über Datenlücken hinweg nicht flächig färben: höchstens 8 Pixel zum Nachbarn.
-            const near = j => { const nx = scales.x.getPixelForValue(points[j].x); return Math.abs(nx - x) > 16 ? x + Math.sign(nx - x) * 16 : nx; };
-            const previousX = i > 0 ? near(i - 1) : x - 8;
-            const nextX = i < values.length - 1 ? near(i + 1) : x + 8;
-            // Bis zur Mitte zwischen den Messpunkten zeichnen, damit sich
-            // halbtransparente Warnflächen nicht gegenseitig überlagern.
-            const left = i > 0 ? (previousX + x) / 2 : x - 8;
-            const right = i < values.length - 1 ? (x + nextX) / 2 : x + 8;
-            let zoneColor;
-            if (gap <= DEW_RED_MAX) {
-                const redAlpha = 0.10 + (0.04 * (DEW_RED_MAX - gap) / DEW_RED_MAX);
-                zoneColor = `rgba(239, 68, 68, ${redAlpha.toFixed(3)})`;
-            } else {
-                // Startet bei der Rotgrenze mit gleicher Deckkraft, damit kein Sprung entsteht.
-                const orangeAlpha = 0.05 + (0.05 * (DEW_ORANGE_MAX - gap) / (DEW_ORANGE_MAX - DEW_RED_MAX));
-                zoneColor = `rgba(249, 115, 22, ${orangeAlpha.toFixed(3)})`;
-            }
-            ctx.fillStyle = zoneColor;
-            ctx.fillRect(left, chartArea.top, Math.max(2, right - left), chartArea.bottom - chartArea.top);
-        }
+            // Über Datenlücken hinweg nicht flächig färben: nach 8 Pixeln ausblenden.
+            if (previous === null) stop(x - 8, NaN);
+            else if (x - previous > 16) { stop(previous + 8, NaN); stop(x - 8, NaN); }
+            stop(x, gap);
+            previous = x;
+        });
+        if (previous === null) return;
+        stop(previous + 8, NaN);
+        const top = chartArea.top + SOLAR_BAND_HEIGHT;
+        ctx.save();
+        // Erst die Tag-/Dämmerungstönung unter dem Sonnenband gleitend herausnehmen, damit der Nebel nicht violett wird.
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = erase;
+        ctx.fillRect(chartArea.left, top, width, chartArea.bottom - top);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = paint;
+        ctx.fillRect(chartArea.left, top, width, chartArea.bottom - top);
         ctx.restore();
     }
 };
@@ -2097,7 +2119,7 @@ function renderMainChart(ent, hrs) {
                 x: timeAxis(ent, periodBounds.temp)
             }
         },
-        plugins: [solarBandPlugin, minMaxPlugin, crosshairPlugin, dewRiskZones]
+        plugins: [solarBandPlugin, dewRiskZones, minMaxPlugin, crosshairPlugin]
     });
 }
 
@@ -2561,7 +2583,7 @@ function renderHeatmap() {
     bar.classList.toggle('rain', rain);
     document.getElementById('heatmap-help').textContent = (rain
         ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt, wie viel Regen in dieser Stunde gefallen ist (1 l/m² entspricht 1 mm Regenhöhe): Dunkles Blaugrau ist trocken, Hellblau leichter Regen, Blau bis Violett starker Regen. '
-        : light ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau, stark verstärkt): Marineblau ist dunkel, Hellblau die hellste Nachtstunde. Tagsüber: Grau bewölkt, Gelb Sonne, Hellgelb hellste Sonne. '
+        : light ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau, stark verstärkt): Marineblau ist dunkel, Hellblau die hellste Nachtstunde. Tagsüber: je heller das Grau, desto heller (dunkelgrau trüb, fast weiß helle Wolken; auf die gezeigten Tage abgestimmt), Gelb Sonne, Hellgelb hellste Sonne. '
         : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
         : 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Temperatur in dieser Stunde: Violett und Blau sind kalt, Türkis kühl, Gelb mild und Orange bis Rot warm bis heiß. ')
         + (rain ? 'So erkennst du auf einen Blick, wann es geregnet hat und zu welchen Tageszeiten es meist regnet. ' : light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.';
@@ -2590,7 +2612,13 @@ function renderHeatmap() {
         // Nachts etwa 7,5-fach empfindlicher: Hellblau ist schon bei einem Siebtel des Bereichs erreicht, darüber bleibt es Hellblau.
         const nightTop = nr.lo + (nr.hi - nr.lo) / 7.5;
         const nightScale = [{ t: nr.lo, color: '#16305e' }, { t: nightTop, color: '#7dd3fc' }, { t: nr.hi, color: '#7dd3fc' }];
-        const dayScale = [{ t: 0, color: '#6b7280' }, { t: LICHT_SONNE_ROH - 1, color: LICHT_BEWOELKT_FARBE }, { t: LICHT_SONNE_ROH, color: '#facc15' }, { t: LICHT_SONNE_ROH * 4, color: '#fef08a' }];
+        // Tagsüber ohne Sonne: die Graustufen auf die tatsächlich vorkommenden Werte spreizen, damit Unterschiede sichtbar werden.
+        const grey = [...sums.values()].filter(s => s.night * 2 <= s.n).map(s => s.sum / s.n).filter(v => v < LICHT_SONNE_ROH);
+        const gLo = grey.reduce((a, b) => Math.min(a, b), LICHT_SONNE_ROH - 2);
+        const gHi = Math.max(gLo + 1, grey.reduce((a, b) => Math.max(a, b), 0));
+        const dayScale = ['#374151', '#556274', '#7c899b', '#b4bfcc', '#f1f5f9'].map((color, i) => ({ t: gLo + (gHi - gLo) * i / 4, color }))
+            .concat({ t: LICHT_SONNE_ROH - 0.001, color: '#f1f5f9' }, { t: LICHT_SONNE_ROH, color: '#facc15' }, { t: LICHT_SONNE_ROH * 4, color: '#fef08a' })
+            .filter((p, i, all) => i === 0 || p.t > all[i - 1].t);
         colorOf = (avg, s) => scaleColorAt(s.night * 2 > s.n ? nightScale : dayScale, avg);
     }
     const frag = document.createDocumentFragment();
@@ -2827,13 +2855,15 @@ function solarPhasesForDay(utcMidnight) {
     }));
 }
 
+const SOLAR_BAND_HEIGHT = 16;
 const solarBandPlugin = {
     id: 'solarBand',
-    beforeDatasetsDraw({ ctx, chartArea, scales: { x } }) {
+    beforeDatasetsDraw(chart) {
+        const { ctx, chartArea, scales: { x } } = chart;
         if (!chartArea || !Number.isFinite(x.min) || !Number.isFinite(x.max)
             || x.min === x.max || x.max - x.min > 7 * SOLAR_DAY_MS) return;
         const { top, bottom } = chartArea;
-        const bandHeight = 16;
+        const bandHeight = SOLAR_BAND_HEIGHT;
         ctx.save();
         ctx.font = '13px "Segoe UI Symbol", sans-serif';
         ctx.textAlign = 'center';
@@ -2862,6 +2892,19 @@ const solarBandPlugin = {
                 ctx.fillText(style.symbol, left + width / 2, top + bandHeight / 2 + 1);
             }
         }
+        ctx.restore();
+        chart.solarPhases = phases;
+    },
+    // Die Zeiten erst nach den Flächen zeichnen, damit sie nicht überdeckt werden.
+    afterDatasetsDraw(chart) {
+        const { ctx, chartArea, scales: { x } } = chart;
+        if (!chartArea || !chart.solarPhases || x.max - x.min > 7 * SOLAR_DAY_MS) return;
+        const { top } = chartArea;
+        const bandHeight = SOLAR_BAND_HEIGHT;
+        const phases = chart.solarPhases;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
         // Sonnenauf- und -untergang (Ortszeit) unter das Band schreiben, nur wenn der Tag breit genug für beide ist.
         ctx.font = '11px "Segoe UI", sans-serif';
         ctx.lineWidth = 3;
