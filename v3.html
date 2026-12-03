@@ -708,7 +708,7 @@
         <div class="legend-box">
             <span class="legend-item"><span style="display: inline-block; width: 18px; border-top: 2px dashed var(--color-dew);"></span>Taupunkt</span>
             <span class="legend-item"><span class="legend-dot" style="background: rgba(239, 68, 68, 0.45);"></span>Abstand Temperatur–Taupunkt ≤ 0,8 °C (Nebelgefahr)</span>
-            <span class="legend-item"><span class="legend-dot" style="background: rgba(249, 115, 22, 0.4);"></span>Abstand Temperatur–Taupunkt 0,8–1,2 °C</span>
+            <span class="legend-item"><span class="legend-dot" style="background: rgba(249, 115, 22, 0.4);"></span>Abstand Temperatur–Taupunkt 0,8–1 °C</span>
         </div>
         <div class="temp-scale" aria-hidden="true"><span>−10 °C</span><div class="temp-scale-bar"></div><span>40 °C</span></div>
     </div>
@@ -1142,9 +1142,9 @@ function findNearestHumidity(tempEntry, humidityEntries, maxDifferenceMs = 5 * 6
     return nearest && Math.abs(nearest.date - tempEntry.date) <= maxDifferenceMs ? nearest : null;
 }
 
-// Markiert Taupunktnähe bis 1,2 °C; bis 0,8 °C rot, darüber orange.
+// Markiert Taupunktnähe nur bis 1 °C Abstand; bis 0,8 °C rot, darüber orange. Bewusst dezent.
 const DEW_RED_MAX = 0.8;
-const DEW_ORANGE_MAX = 1.2;
+const DEW_ORANGE_MAX = 1.0;
 const dewRiskZones = {
     id: 'dewRiskZones',
     beforeDatasetsDraw(chart) {
@@ -1169,11 +1169,11 @@ const dewRiskZones = {
             const right = i < values.length - 1 ? (x + nextX) / 2 : x + 8;
             let zoneColor;
             if (gap <= DEW_RED_MAX) {
-                const redAlpha = 0.16 + (0.06 * (DEW_RED_MAX - gap) / DEW_RED_MAX);
+                const redAlpha = 0.10 + (0.04 * (DEW_RED_MAX - gap) / DEW_RED_MAX);
                 zoneColor = `rgba(239, 68, 68, ${redAlpha.toFixed(3)})`;
             } else {
                 // Startet bei der Rotgrenze mit gleicher Deckkraft, damit kein Sprung entsteht.
-                const orangeAlpha = 0.08 + (0.08 * (DEW_ORANGE_MAX - gap) / (DEW_ORANGE_MAX - DEW_RED_MAX));
+                const orangeAlpha = 0.05 + (0.05 * (DEW_ORANGE_MAX - gap) / (DEW_ORANGE_MAX - DEW_RED_MAX));
                 zoneColor = `rgba(249, 115, 22, ${orangeAlpha.toFixed(3)})`;
             }
             ctx.fillStyle = zoneColor;
