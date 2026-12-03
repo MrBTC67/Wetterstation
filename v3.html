@@ -528,13 +528,14 @@
         }
         .heatmap { display: grid; grid-template-columns: auto repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; font-size: var(--fs-note); color: var(--text-muted); }
         .heatmap .hm-day { padding-right: 8px; white-space: nowrap; text-align: right; }
-        .heatmap .hm-cell { height: 26px; border-radius: 3px; background: #1e293b; }
+        .heatmap .hm-cell { height: 26px; border-radius: 3px; background: var(--heatmap-empty); }
+        .heatmap, .temp-scale-bar.rain { --heatmap-empty: #1e293b; }
         .heatmap.month .hm-cell { height: 14px; border-radius: 2px; }
         .heatmap.month { gap: 1px; }
         .heatmap-controls { display: flex; gap: 8px; flex: none; }
         .heatmap .hm-hour { text-align: center; font-size: 10px; min-height: 14px; overflow: visible; white-space: nowrap; }
         @media (max-width: 599px) { .heatmap .hm-cell { height: 20px; } .heatmap { gap: 1px; } }
-        .temp-scale-bar.rain { background: linear-gradient(90deg, #1b3a4b, #67e8f9 12%, #3b82f6 35%, #6366f1 65%, #a855f7); }
+        .temp-scale-bar.rain { background: linear-gradient(90deg, var(--heatmap-empty), #67e8f9 12%, #3b82f6 35%, #6366f1 65%, #a855f7); }
         .temp-scale-bar.light { background: linear-gradient(90deg, #16305e, #7dd3fc 14%, #374151 22%, #7c899b 48%, #f1f5f9 74%, #facc15 80%, #fef08a); }
         /* Temperatur, Feuchte, Luftdruck: aktueller Wert und Zusatzzeilen mittig in ihrem Bereich statt links. */
         .card.temp > .val-display, .card.hum > .val-display, .card.pres > .val-display,
@@ -1397,13 +1398,15 @@ function buildMonthSeries(entriesR) {
     const series = [{ date: first.date, value: cumulative }];
 
     for (let i = 1; i < entriesR.length; i++) {
-        const currMonat = Number(entriesR[i].monat) || 0;
+        const entry = entriesR[i];
+        const currMonat = Number(entry.monat) || 0;
         const delta = currMonat - prevMonat;
 
         if (delta >= 0) {
             cumulative += delta;
-        } else {
+        } else if (entry.tag !== 0 || entry.jahr !== 0) {
             // Zähler wurde zurückgesetzt (z. B. Neustart): neuer Stand zählt wieder ab 0.
+            // Sind Tages- und Jahreszähler beide null, ist der neue Monatsstand ein Startwert.
             cumulative += Math.max(0, currMonat);
         }
 
@@ -2254,12 +2257,12 @@ function renderRainChart(ent, hrs, rangeStart, rangeEnd, monthly = false) {
     const start = rangeStart.getTime();
     const end = rangeEnd.getTime();
 
-    // Gesamtstand zum Zeitpunkt t: letzter bekannter Messwert bis t.
-    const totalAt = t => {
+    // Ein Messwert genau auf der Balkengrenze gehört zum beginnenden Zeitabschnitt.
+    const totalBefore = t => {
         let lo = 0, hi = ent.length - 1, found = -1;
         while (lo <= hi) {
             const mid = (lo + hi) >> 1;
-            if (ent[mid].date.getTime() <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
+            if (ent[mid].date.getTime() < t) { found = mid; lo = mid + 1; } else hi = mid - 1;
         }
         return found >= 0 ? ent[found].value : 0;
     };
@@ -2299,7 +2302,7 @@ function renderRainChart(ent, hrs, rangeStart, rangeEnd, monthly = false) {
         const from = Math.max(bucket.from, start);
         const to = Math.min(bucket.to, end);
         if (to <= from) continue;
-        const amount = Math.max(0, totalAt(to) - totalAt(from));
+        const amount = Math.max(0, totalBefore(to < bucket.to ? to + 1 : to) - totalBefore(from));
         // Gleiche Beschriftungsregel wie bei den anderen Diagrammen.
         const isTick = monthlyBars || (dailyBars
             ? labels.length % dayStep === 0
@@ -2462,7 +2465,7 @@ function renderRainChart(ent, hrs, rangeStart, rangeEnd, monthly = false) {
                 borderWidth: 2,
                 pointRadius: 0,
                 pointHoverRadius: 4,
-                tension: 0.2,
+                tension: 0,
                 spanGaps: false
             }, ...(monthlyBars ? [{
                 type: 'line',
@@ -2535,9 +2538,8 @@ function getRatePerHour(series) {
     return hours > 0 ? (last.value - first.value) / hours : 0;
 }
 
-// Regen-Heatmap: Stundensumme in l/m². Dunkles Blaugrau trocken, Hellblau leicht, Blau bis Violett stark.
+// Regen-Heatmap: Farbskala für positive Stundensummen in l/m².
 const RAIN_HEATMAP_SCALE = [
-    { t: 0, color: '#1b3a4b' },
     { t: 0.2, color: '#67e8f9' },
     { t: 1, color: '#3b82f6' },
     { t: 3, color: '#6366f1' },
@@ -2549,7 +2551,7 @@ function rainHeatEntries(months) {
     const out = [];
     for (const monthData of months || []) {
         const series = buildMonthSeries(parseRainEntries(monthData));
-        for (let i = 1; i < series.length; i++) out.push({ date: series[i].date, value: Math.max(0, series[i].value - series[i - 1].value) });
+        for (let i = 0; i < series.length; i++) out.push({ date: series[i].date, value: series[i].value - (series[i - 1]?.value ?? 0) });
     }
     return out;
 }
@@ -2582,21 +2584,24 @@ function renderHeatmap() {
     bar.classList.toggle('light', light);
     bar.classList.toggle('rain', rain);
     document.getElementById('heatmap-help').textContent = (rain
-        ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt, wie viel Regen in dieser Stunde gefallen ist (1 l/m² entspricht 1 mm Regenhöhe): Dunkles Blaugrau ist trocken, Hellblau leichter Regen, Blau bis Violett starker Regen. '
+        ? 'Jede Zeile ist ein Tag, jede Spalte eine Stunde. Dunkle Felder stehen für 0 l/m² oder fehlende Messwerte. Hellblau bis Violett zeigt die Regenmenge pro Stunde (1 l/m² = 1 mm). Der Tooltip zeigt den Wert oder „Keine Messung“.'
         : light ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau, stark verstärkt): Marineblau ist dunkel, Hellblau die hellste Nachtstunde. Tagsüber: je heller das Grau, desto heller (dunkelgrau trüb, fast weiß helle Wolken; auf die gezeigten Tage abgestimmt), Gelb Sonne, Hellgelb hellste Sonne. '
         : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
         : 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Temperatur in dieser Stunde: Violett und Blau sind kalt, Türkis kühl, Gelb mild und Orange bis Rot warm bis heiß. ')
-        + (rain ? 'So erkennst du auf einen Blick, wann es geregnet hat und zu welchen Tageszeiten es meist regnet. ' : light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.';
+        + (rain ? '' : (light ? 'So erkennst du auf einen Blick, wann es hell und dunkel wird und wie sich die Tage unterscheiden. ' : 'So erkennst du auf einen Blick, wann es meist am kältesten und am wärmsten ist und wie sich die Tage unterscheiden. ') + 'Dunkle Felder bedeuten: noch keine Messung. Mit der Maus über einem Feld siehst du den genauen Wert.');
     const days = document.getElementById('heatmapSpan').value === 'month' ? 30 : 7;
     document.getElementById('heatmap-title').textContent = days === 30 ? 'Monatsübersicht' : 'Wochenübersicht';
     box.classList.toggle('month', days === 30);
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const startMs = today.getTime() - (days - 1) * 86400000;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - (days - 1));
+    const dayNumber = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+    const startDay = dayNumber(start);
     const sums = new Map();
     for (const e of entries) {
-        const t = e.date.getTime();
-        if (t < startMs || !Number.isFinite(e.value)) continue;
-        const d = new Date(e.date); const key = Math.floor((t - startMs) / 86400000) * 24 + d.getHours();
+        const day = dayNumber(e.date) - startDay;
+        if (day < 0 || day >= days || !Number.isFinite(e.value)) continue;
+        const key = day * 24 + e.date.getHours();
         const s = sums.get(key) || { sum: 0, n: 0, night: 0 };
         s.sum += e.value; s.n++; if (e.stage === 'nacht') s.night++; sums.set(key, s);
     }
@@ -2626,15 +2631,20 @@ function renderHeatmap() {
     add('hm-day');
     for (let h = 0; h < 24; h++) add('hm-hour', h % 3 === 0 ? String(h).padStart(2, '0') : '');
     for (let day = 0; day < days; day++) {
-        const date = new Date(startMs + day * 86400000);
+        const date = new Date(start);
+        date.setDate(start.getDate() + day);
         add('hm-day', date.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }));
         for (let h = 0; h < 24; h++) {
             const cell = add('hm-cell');
             const s = sums.get(day * 24 + h);
-            if (!s) continue;
+            const timeLabel = `${date.toLocaleDateString('de-DE')} ${String(h).padStart(2, '0')}:00 Uhr: `;
+            if (!s) {
+                if (rain) cell.title = timeLabel + 'Keine Messung';
+                continue;
+            }
             const avg = rain ? s.sum : s.sum / s.n;
-            cell.style.background = rain ? scaleColorAt(RAIN_HEATMAP_SCALE, avg) : colorOf(avg, s);
-            cell.title = `${date.toLocaleDateString('de-DE')} ${String(h).padStart(2, '0')}:00 Uhr: ` + (rain
+            if (!rain || avg > 0) cell.style.background = colorOf(avg, s);
+            cell.title = timeLabel + (rain
                 ? `${avg.toFixed(2).replace('.', ',')} l/m²`
                 : light
                 ?`${formatRaw(avg)} (${s.night * 2 > s.n ? 'Nachtstufe' : 'Tagstufe'})`
