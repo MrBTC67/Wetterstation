@@ -712,7 +712,6 @@
         <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #86efac;"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>Temperatur <span class="sensor">SHT31</span></h2><select id="period" aria-label="Zeitraum Temperatur" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="mainChart"></canvas></div>
         <div class="legend-box">
-            <span class="legend-item"><span style="display: inline-block; width: 18px; border-top: 2px dashed var(--color-dew);"></span>Taupunkt</span>
             <span class="legend-item"><span class="legend-dot" style="background: rgba(239, 68, 68, 0.45);"></span>Abstand Temperatur–Taupunkt ≤ 0,8 °C (Nebelgefahr)</span>
             <span class="legend-item"><span class="legend-dot" style="background: rgba(249, 115, 22, 0.4);"></span>Abstand Temperatur–Taupunkt 0,8–1 °C</span>
         </div>
@@ -1675,10 +1674,6 @@ async function fetchData() {
                 const humidityEntry = findNearestHumidity(entry, humidityBySource[entry.source]);
                 return humidityEntry ? calculateDewPoint(entry.value, humidityEntry.value) : NaN;
             });
-            charts.mainChart.data.datasets[1].data = chartGrids.temp.map((entry, i) => {
-                const dew = charts.mainChart.dewValues[i];
-                return { x: entry.date.getTime(), y: Number.isFinite(dew) ? dew : null };
-            });
             charts.mainChart.update('none');
         }
 
@@ -2128,11 +2123,6 @@ function renderMainChart(ent, hrs) {
                     gradient.addColorStop(1, 'rgba(125, 211, 252, 0.34)');
                     return gradient;
                 }
-            }, {
-                // Taupunkt gestrichelt; die Werte setzt updateUI, sobald die passende Feuchte zugeordnet ist.
-                label: 'Taupunkt', data: [], fill: false, tension: 0.4, spanGaps: maxLineGap(periodBounds.temp),
-                borderColor: '#dce775', backgroundColor: '#dce775', borderWidth: 1.5, borderDash: [5, 4],
-                pointRadius: 0, pointHoverRadius: 3
             }]
         },
         options: {
