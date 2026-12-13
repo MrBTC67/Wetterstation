@@ -1543,6 +1543,9 @@ async function fetchData() {
         const entriesR_selected = archiveYear ? archiveData.flatMap(parseRainEntries)
             : rainPeriodValue === 'prevMonth' ? parseRainEntries(rainMonthData[1])
             : rainPeriodValue === 'year' ? yearMonthData.flatMap(md => parseRainEntries(md))
+            : rainPeriod.start < new Date(now.getFullYear(), now.getMonth(), 1)
+                // Zeitraum reicht in den Vormonat (z. B. 7 oder 14 Tage am Monatsanfang): beide Monate zusammen.
+                ? [...parseRainEntries(rainMonthData[1]), ...entriesR_current]
             : entriesR_current;
         const prevMonthStats = rainMonthData
             .slice(1)
