@@ -725,9 +725,10 @@
     </div>
 
     <div class="panel" id="heatmap-panel">
-        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="heatmap-title">Wochenübersicht</span> <span class="sensor" id="heatmap-aggregation">Stundenmittel</span></h2><span class="heatmap-controls"><select id="heatmapSpan" aria-label="Heatmap Zeitraum" onchange="renderHeatmap()"><option value="week">Woche</option><option value="month">Letzte 30 Tage</option></select> <select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option><option value="rain">Regen</option></select></span></div>
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #fbbf24;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="heatmap-title">Wochenübersicht</span> <span class="sensor" id="heatmap-aggregation">Stundenmittel</span></h2><span class="heatmap-controls"><select id="heatmapSpan" aria-label="Heatmap Zeitraum" onchange="renderHeatmap()"><option value="week">Woche</option><option value="month">Letzte 30 Tage</option></select> <select id="heatmapKind" aria-label="Heatmap Messgröße" onchange="renderHeatmap()"><option value="temp">Temperatur</option><option value="hum">Feuchte</option><option value="light">Helligkeit</option><option value="rain">Regen</option><option value="rainrate">Regenintensität</option></select></span></div>
         <div id="heatmap" class="heatmap" role="img" aria-label="Heatmap der letzten sieben Tage nach Stunden"></div>
         <div class="temp-scale" aria-hidden="true"><span id="heatmap-min">−10 °C</span><div class="temp-scale-bar" id="heatmap-bar"></div><span id="heatmap-max">40 °C</span></div>
+        <div class="legend-box" id="heatmap-rain-legend" style="display: none;"></div>
         <p class="period-note heatmap-help" id="heatmap-help"></p>
     </div>
 
@@ -2526,7 +2527,7 @@ const RAIN_HEATMAP_SCALE = [
     { t: 0.2, color: '#67e8f9' },
     { t: 1, color: '#3b82f6' },
     { t: 3, color: '#6366f1' },
-    { t: 8, color: '#a855f7' }
+    { t: 10, color: '#a855f7' }
 ];
 
 // Regen je Messpunkt: Zuwachs des Monatszählers seit dem vorigen Messpunkt (l/m²), Zählerrücksetzer wie in buildMonthSeries.
@@ -2534,7 +2535,7 @@ function rainHeatEntries(months) {
     const out = [];
     for (const monthData of months || []) {
         const series = buildMonthSeries(parseRainEntries(monthData));
-        for (let i = 0; i < series.length; i++) out.push({ date: series[i].date, value: series[i].value - (series[i - 1]?.value ?? 0) });
+        for (let i = 0; i < series.length; i++) out.push({ date: series[i].date, value: series[i].value - (series[i - 1]?.value ?? 0), rate: rainRateAt(series, i) });
     }
     return out;
 }
@@ -2545,15 +2546,20 @@ function renderHeatmap() {
     if (!box || !sparkSource) return;
     const kind = document.getElementById('heatmapKind').value;
     const light = kind === 'light';
-    const rain = kind === 'rain';
+    const rate = kind === 'rainrate';
+    const rain = kind === 'rain' || rate;
     const entries = rain ? (sparkSource.rain || []) : light ? (sparkSource.light || []) : kind === 'hum' ? sparkSource.hum : sparkSource.temp;
     // Feuchte in der Heatmap: derselbe Farbverlauf, aber auf 30 bis 100 % gestreckt (unter 30 % kommt praktisch nie vor).
     let scale = kind === 'hum' ? HUMIDITY_SCALE.map(p => ({ t: 30 + p.t * 0.7, color: p.color })) : TEMP_SCALE;
     const unit = kind === 'hum' ? '%' : '°C';
     if (rain) {
         scale = RAIN_HEATMAP_SCALE;
-        document.getElementById('heatmap-min').textContent = 'trocken';
-        document.getElementById('heatmap-max').textContent = `${scale[scale.length - 1].t} l/m² pro Std`;
+        // Regen: Legende mit beschrifteten Stufen statt Farbbalken.
+        const steps = rate
+            ? [['#34d399', 'leicht < 2,5'], ['#facc15', 'mäßig ab 2,5'], ['#fb923c', 'stark ab 10'], ['#dc2626', 'sehr stark ab 50 mm/h']]
+            : [['#67e8f9', '0,2'], ['#3b82f6', '1'], ['#6366f1', '3'], ['#a855f7', 'ab 10 l/m² pro Std']];
+        document.getElementById('heatmap-rain-legend').innerHTML = steps
+            .map(([color, text]) => `<span class="legend-item"><span class="legend-dot" style="background: ${color};"></span>${text.replace('<', '&lt;')}</span>`).join('');
     } else if (!light) {
         const first = scale[0].t, last = scale[scale.length - 1].t;
         document.getElementById('heatmap-min').textContent = `${first} ${unit}`.replace('-', '−');
@@ -2563,10 +2569,14 @@ function renderHeatmap() {
         document.getElementById('heatmap-max').textContent = 'Sonne';
     }
     const bar = document.getElementById('heatmap-bar');
+    bar.parentElement.style.display = rain ? 'none' : '';
+    document.getElementById('heatmap-rain-legend').style.display = rain ? '' : 'none';
     bar.classList.toggle('hum', kind === 'hum');
     bar.classList.toggle('light', light);
     bar.classList.toggle('rain', rain);
-    document.getElementById('heatmap-help').textContent = (rain
+    document.getElementById('heatmap-help').textContent = (rate
+        ? 'Jede Zeile ist ein Tag, jede Spalte eine Stunde. Die Farbe zeigt, wie heftig es in den stärksten 10 Minuten der Stunde geregnet hat (mm/h). Dunkle Felder stehen für trocken oder fehlende Messwerte. Der Tooltip zeigt den Wert.'
+        : rain
         ? 'Jede Zeile ist ein Tag, jede Spalte eine Stunde. Dunkle Felder stehen für 0 l/m² oder fehlende Messwerte. Hellblau bis Violett zeigt die Regenmenge pro Stunde (1 l/m² = 1 mm). Der Tooltip zeigt den Wert oder „Keine Messung“.'
         : light ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Helligkeit in dieser Stunde. Nachts (Blau, stark verstärkt): Marineblau ist dunkel, Hellblau die hellste Nachtstunde. Tagsüber: je heller das Grau, desto heller (dunkelgrau trüb, fast weiß helle Wolken; auf die gezeigten Tage abgestimmt), Gelb Sonne, Hellgelb hellste Sonne. '
         : kind === 'hum' ? 'So liest du die Grafik: Jede Zeile ist ein Tag, jede Spalte eine Stunde (oben in Uhrzeit, 00 = Mitternacht). Die Farbe zeigt die durchschnittliche Luftfeuchtigkeit in dieser Stunde: Orange bis Gelb ist trocken, Türkis angenehm, Blau feucht und Rot sehr feucht bis nebelig. '
@@ -2578,7 +2588,7 @@ function renderHeatmap() {
     const days = archive ? new Date(archiveYear, archiveMonth, 0).getDate() : span === 'month' ? 30 : 7;
     const title = archive ? `${monthNames[archiveMonth - 1]} ${archiveYear}`
         : span === 'month' ? 'Monatsübersicht' : 'Wochenübersicht';
-    const aggregation = rain ? 'Stundensumme' : 'Stundenmittel';
+    const aggregation = rate ? 'Stärkste 10 Minuten' : rain ? 'Stundensumme' : 'Stundenmittel';
     document.getElementById('heatmap-title').textContent = title;
     document.getElementById('heatmap-aggregation').textContent = aggregation;
     const measurement = document.getElementById('heatmapKind').selectedOptions[0].text;
@@ -2595,7 +2605,7 @@ function renderHeatmap() {
         if (day < 0 || day >= days || !Number.isFinite(e.value)) continue;
         const key = day * 24 + e.date.getHours();
         const s = sums.get(key) || { sum: 0, n: 0, night: 0 };
-        s.sum += e.value; s.n++; if (e.stage === 'nacht') s.night++; sums.set(key, s);
+        s.sum += e.value; s.n++; s.max = Math.max(s.max || 0, e.rate || 0); if (e.stage === 'nacht') s.night++; sums.set(key, s);
     }
     // Helligkeit: Nacht- und Tagstufe messen verschieden empfindlich, daher je eine eigene Farbskala.
     let colorOf = avg => scaleColorAt(scale, avg);
@@ -2635,8 +2645,10 @@ function renderHeatmap() {
                 continue;
             }
             const avg = rain ? s.sum : s.sum / s.n;
-            if (!rain || avg > 0) cell.style.background = colorOf(avg, s);
-            cell.title = timeLabel + (rain
+            if (!rain || avg > 0) cell.style.background = rate ? getRainRateColor(s.max) : colorOf(avg, s);
+            cell.title = timeLabel + (rate
+                ? (avg > 0 ? `${s.max.toFixed(1).replace('.', ',')} mm/h` : 'trocken')
+                : rain
                 ? `${avg.toFixed(2).replace('.', ',')} l/m²`
                 : light
                 ?`${formatRaw(avg)} (${s.night * 2 > s.n ? 'Nachtstufe' : 'Tagstufe'})`
