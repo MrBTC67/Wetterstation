@@ -735,11 +735,10 @@
     <div class="section-header"><div class="section-title"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: var(--color-dry);"><path d="M4 14.89c0-4 5-9 8-9s8 5 8 9a8 8 0 0 1-16 0ZM5 18l1.5-1.5M10 20l1.5-1.5M15 18l1.5-1.5"/></svg>Niederschlag <span class="sensor">MISOL-Regenwippe</span></h2><span id="rain-total" class="section-total"></span></div><select id="rainPeriod" aria-label="Zeitraum Niederschlag" onchange="fetchData()"></select></div>
     <div class="chart-box"><canvas id="rainChart"></canvas></div>
     <div class="legend-box" id="rainDayLegend" style="display: none;">
-        <span class="legend-item"><span class="legend-dot" style="background: #34d399;"></span>&lt; 10 mm/h</span>
-        <span class="legend-item"><span class="legend-dot" style="background: #facc15;"></span>30</span>
-        <span class="legend-item"><span class="legend-dot" style="background: #fb923c;"></span>50</span>
-        <span class="legend-item"><span class="legend-dot" style="background: #f87171;"></span>70</span>
-        <span class="legend-item"><span class="legend-dot" style="background: #dc2626;"></span>100 mm/h</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #34d399;"></span>leicht &lt; 2,5</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #facc15;"></span>mäßig ab 2,5</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #fb923c;"></span>stark ab 10</span>
+        <span class="legend-item"><span class="legend-dot" style="background: #dc2626;"></span>sehr stark ab 50 mm/h</span>
         <span class="legend-item" id="rainRateNote" style="opacity: 0.75;"></span>
     </div>
     <div class="legend-box" id="rainMonthLegend" style="display: none;">
@@ -891,8 +890,6 @@ const hourTickStep = hrs => (hrs <= 4 ? 1 : (hrs <= 12 ? 2 : 4)) * (isNarrowScre
 // Bei langen Zeiträumen: ein Datum an jedem n-ten Tag, damit höchstens 8 (Handy: 4) Daten stehen.
 const dayTickStep = dayCount => Math.max(1, Math.ceil(dayCount / (isNarrowScreen() ? 4 : 8)));
 const PREVIOUS_MONTHS_TO_SHOW = 3;
-const RAIN_CLASS_LIGHT_MAX = 2.5;
-const RAIN_CLASS_MODERATE_MAX = 10;
 const RAIN_BAR_COLOR = '#4dd0e1';
 const RAIN_NO_DATA_COLOR = '#4b5563';
 // Balkenfarbe nach der Regenmenge des Balkens in l/m² (1 l/m² = 1 mm): Stunden-, Tages- und Zeitraumbalken.
@@ -922,43 +919,22 @@ const RAIN_AMOUNT_SCALE = [
     { t: 10, color: '#f87171' },
     { t: 20, color: '#c084fc' }
 ];
-// Balkenfarbe nach der höchsten Regenrate (mm/h) im Balken, berechnet wie die Karte "Max. Regenrate" (von Messpunkt zu Messpunkt, ca. 1 Minute).
-// Ein einzelner Kipper (0,26 mm) in einer Minute ergibt ca. 15 mm/h, deshalb beginnen die Stufen erst bei 20 mm/h.
+// Regenrate = Zuwachs in 10 Minuten x 6. Klassen nach DWD: leicht, mäßig, stark, sehr stark.
+// Gilt für Balken, Zahl über dem Balken und die Karten.
+const RAIN_RATE_WINDOW_MS = 10 * 60000;
 const RAIN_RATE_CLASSES = [
-    { min: 80, color: '#dc2626' },
-    { min: 60, color: '#f87171' },
-    { min: 40, color: '#fb923c' },
-    { min: 20, color: '#facc15' },
+    { min: 50, color: '#dc2626' },
+    { min: 10, color: '#fb923c' },
+    { min: 2.5, color: '#facc15' },
     { min: 0, color: '#34d399' }
 ];
-// Fließende Farbskala für Stunden- und Tagesbalken nach Regenrate (mm/h), gleiche Farben wie RAIN_RATE_CLASSES.
-const RAIN_RATE_SCALE = [
-    { t: 0, color: '#34d399' },
-    { t: 10, color: '#34d399' },
-    { t: 30, color: '#facc15' },
-    { t: 50, color: '#fb923c' },
-    { t: 70, color: '#f87171' },
-    { t: 100, color: '#dc2626' }
-];
-const RAIN_RATE_LABEL_MIN = 30; // ab dieser Regenrate (mm/h) steht die Zahl über dem Balken
+const RAIN_RATE_LABEL_MIN = 10; // ab dieser Regenrate (mm/h, "stark") steht die Zahl über dem Balken
 const RAIN_HEAVY_DAY_MM = 20; // Starkregen-Tag ab dieser Menge (l/m²)
 const RAIN_HEAVY_HOUR_MM = 10; // Starkregen-Stunde ab dieser Menge (l/m²)
 const RAIN_DRY_MIN_DAY = 3; // Trockenphase ab so vielen Tagen ohne Regen
 const RAIN_DRY_MIN_HOUR = 12; // Trockenphase ab so vielen Stunden ohne Regen
 const getRainRateColor = rate => RAIN_RATE_CLASSES.find(c => rate >= c.min).color;
 const MONTHLY_RAIN_NORMAL_MM = [67, 53, 57, 51, 70, 78, 76, 74, 59, 58, 66, 73];
-
-function getRainIntensityColor(rate) {
-    if (rate < RAIN_CLASS_LIGHT_MAX) return STATUS_COLORS.good;
-    if (rate < RAIN_CLASS_MODERATE_MAX) return STATUS_COLORS.warn;
-    return STATUS_COLORS.crit;
-}
-
-function getRainIntensityLabel(rate) {
-    if (rate < RAIN_CLASS_LIGHT_MAX) return 'leicht';
-    if (rate < RAIN_CLASS_MODERATE_MAX) return 'mäßig';
-    return 'stark';
-}
 
 function formatDateTimeShort(dt) {
     if (!(dt instanceof Date) || isNaN(dt)) return '--';
@@ -969,12 +945,34 @@ function formatDateTimeShort(dt) {
     return `${day}.${month}. ${hh}:${mm}`;
 }
 
+// Regenrate (mm/h) im 10-Minuten-Fenster, das beim Messpunkt i endet.
+// Der Zählerstand am Fensteranfang wird zwischen den Messpunkten interpoliert (Datenlücken erzeugen so keine Spitzen).
+function rainRateAt(ent, i) {
+    const t = ent[i].date.getTime() - RAIN_RATE_WINDOW_MS;
+    let k = i;
+    while (k > 0 && ent[k].date.getTime() > t) k--;
+    const a = ent[k], b = ent[Math.min(k + 1, i)];
+    const span = b.date - a.date;
+    const share = span > 0 ? Math.min(1, Math.max(0, (t - a.date.getTime()) / span)) : 0;
+    const startValue = a.value + (b.value - a.value) * share;
+    return Math.max(0, ent[i].value - startValue) * 3600000 / RAIN_RATE_WINDOW_MS;
+}
+
+// Höchste Regenrate der Messpunkte mit from <= Zeit < to.
+function peakRainRate(ent, from, to) {
+    let rate = 0, time = null;
+    for (let i = 0; i < ent.length; i++) {
+        const t = ent[i].date.getTime();
+        if (t < from || t >= to) continue;
+        const r = rainRateAt(ent, i);
+        if (r > rate) { rate = r; time = ent[i].date; }
+    }
+    return { rate, time };
+}
+
 function analyzeRainTimeline(series) {
     if (!series || series.length < 2) {
         return {
-            currentRainRate: 0,
-            maxRate: 0,
-            maxRateTime: null,
             lastRainTime: null,
             rangeSum: 0,
             latestEventStart: null,
@@ -982,9 +980,6 @@ function analyzeRainTimeline(series) {
         };
     }
 
-    let currentRainRate = 0;
-    let maxRate = 0;
-    let maxRateTime = null;
     let lastRainTime = null;
     let latestEventStart = null;
     let latestEventEnd = null;
@@ -998,14 +993,6 @@ function analyzeRainTimeline(series) {
         const diffVal = curr.value - prev.value;
         const diffHours = (curr.date - prev.date) / 3600000;
         if (!(diffHours > 0)) continue;
-
-        const rate = diffVal >= 0 ? diffVal / diffHours : 0;
-        if (i === series.length - 1) currentRainRate = rate;
-
-        if (rate > maxRate) {
-            maxRate = rate;
-            maxRateTime = curr.date;
-        }
 
         const isRaining = diffVal > 0;
         if (isRaining) {
@@ -1030,9 +1017,6 @@ function analyzeRainTimeline(series) {
     const rangeSum = Math.max(0, series[series.length - 1].value - series[0].value);
 
     return {
-        currentRainRate,
-        maxRate,
-        maxRateTime,
         lastRainTime,
         rangeSum,
         latestEventStart,
@@ -1780,6 +1764,12 @@ async function fetchData() {
         const rainAnchor = korrigierteEntries.filter(e => e.date < rainRangeStart).at(-1);
         const rainMeta = analyzeRainTimeline(rainAnchor ? [rainAnchor, ...rainFilter] : rainFilter);
 
+        const peak = peakRainRate(korrigierteEntries, rainRangeStart.getTime(), rainRangeEnd.getTime() + 1);
+        rainMeta.maxRate = peak.rate;
+        rainMeta.maxRateTime = peak.time;
+        const last = korrigierteEntries.findLastIndex(e => e.date <= rainRangeEnd);
+        rainMeta.currentRainRate = last >= 0 && korrigierteEntries[last].date >= rainRangeStart ? rainRateAt(korrigierteEntries, last) : 0;
+
         setValueWithFlash('ctrl-rain-rate', rainMeta.currentRainRate.toFixed(1));
         const peakEl = document.getElementById('rain-peak-val');
         setValueWithFlash(peakEl, rainMeta.maxRate.toFixed(1));
@@ -2277,27 +2267,6 @@ function renderRainChart(ent, hrs, rangeStart, rangeEnd, monthly = false) {
         }
         return found >= 0 ? ent[found].value : 0;
     };
-    // Höchste Regenrate (mm/h) im Balken, gerechnet wie die Karte "Max. Regenrate": Änderung von Messpunkt zu Messpunkt geteilt durch die Zeit.
-    const firstIndexFrom = t => {
-        let lo = 0, hi = ent.length;
-        while (lo < hi) {
-            const mid = (lo + hi) >> 1;
-            if (ent[mid].date.getTime() < t) lo = mid + 1; else hi = mid;
-        }
-        return lo;
-    };
-    const peakSampleRate = (from, to) => {
-        let peak = 0;
-        for (let k = Math.max(1, firstIndexFrom(from)); k < ent.length && ent[k].date.getTime() < to; k++) {
-            const hours = (ent[k].date - ent[k - 1].date) / 3600000;
-            // Messpunkte unter einer Minute (Doppelmeldungen, Zeitstempel-Rundung) würden die Rate stark überhöhen; sie werden übersprungen.
-            if (!(hours >= 1 / 60)) continue;
-            const diff = ent[k].value - ent[k - 1].value;
-            if (diff > 0) peak = Math.max(peak, diff / hours);
-        }
-        return peak;
-    };
-
     const labels = [];
     const amounts = [];
     const colors = [];
@@ -2325,12 +2294,12 @@ function renderRainChart(ent, hrs, rangeStart, rangeEnd, monthly = false) {
         // Monatsnorm läuft in der Jahresansicht als Sollkurve mit (ein Balken pro Monat). Monate ohne Messdaten zählen nicht mit.
         if (hasData) normRunning += MONTHLY_RAIN_NORMAL_MM[new Date(bucket.from).getMonth()];
         normCumulative.push(monthlyBars ? normRunning : null);
-        // Farbe nach Regenmenge (l/m²) des Balkens. Die Zahl oben (mm/h) behält ihre Rate-Farbe.
-        const rate = monthlyBars ? null : peakSampleRate(from, to);
+        // Farbe und Zahl oben nach der höchsten Regenrate im Balken.
+        const rate = monthlyBars ? null : peakRainRate(ent, from, to).rate;
         rates.push(rate);
         colors.push(!hasData ? RAIN_NO_DATA_COLOR
             : monthlyBars ? getRainAmountColor(amount, RAIN_MONTH_AMOUNT_CLASSES)
-            : rate != null ? scaleColorAt(RAIN_RATE_SCALE, rate)
+            : rate != null ? getRainRateColor(rate)
             : RAIN_BAR_COLOR);
     }
 
@@ -2344,7 +2313,7 @@ function renderRainChart(ent, hrs, rangeStart, rangeEnd, monthly = false) {
     });
     document.getElementById('rain-total').innerText = `Summe: ${total.toFixed(1)} l/m²`;
     document.getElementById('rainDayLegend').style.display = monthlyBars ? 'none' : '';
-    document.getElementById('rainRateNote').textContent = dailyBars ? 'Balkenhöhe: Regenmenge des Tages in l/m² (1 l/m² = 1 mm). Farbe und Zahl oben: höchste Regenrate des Tages in mm/h (wie „Max. Regenrate“ unten)' : 'Balkenhöhe: Regenmenge der Stunde in l/m² (1 l/m² = 1 mm). Farbe und Zahl oben: höchste Regenrate der Stunde in mm/h (wie „Max. Regenrate“ unten)';
+    document.getElementById('rainRateNote').textContent = dailyBars ? 'Balkenhöhe: Regenmenge des Tages in l/m² (1 l/m² = 1 mm). Farbe und Zahl oben: höchste 10-Minuten-Regenrate des Tages in mm/h, Zahl ab 10 (wie „Max. Regenrate“ unten)' : 'Balkenhöhe: Regenmenge der Stunde in l/m² (1 l/m² = 1 mm). Farbe und Zahl oben: höchste 10-Minuten-Regenrate der Stunde in mm/h, Zahl ab 10 (wie „Max. Regenrate“ unten)';
     document.getElementById('rainMonthLegend').style.display = monthlyBars ? '' : 'none';
     document.getElementById('rainNormLegend').style.display = monthlyBars ? '' : 'none';
 
