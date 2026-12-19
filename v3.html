@@ -2830,9 +2830,8 @@ function setPressureForecast(change3h) {
     badge.dataset.icon = icon;
 }
 
-// Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (grau). Kalibriert am 01.12.2026.
+// Tagstufe: ab diesem Rohwert gilt es als Sonne (gelb), darunter als bewölkter Himmel (orange). Kalibriert am 01.12.2026.
 const LICHT_SONNE_ROH = 7000;
-const LICHT_BEWOELKT_FARBE = '#9ca3af';
 
 const SOLAR_DAY_MS = 86400000;
 const SOLAR_RAD = Math.PI / 180;
@@ -2843,6 +2842,7 @@ const SOLAR_PHASES = {
     twilight: { band: '#8b5ab8', background: '#8b5ab821' },
     day: { band: '#c3943b', background: '#c3943b1a', symbol: '☀', ink: '#16110a' }
 };
+const LICHT_BEWOELKT_FARBE = SOLAR_PHASES.day.band;
 
 function solarPhasesForDay(utcMidnight) {
     // NOAA, General Solar Position Calculations. Die Ortsmitte dient als Referenz.
