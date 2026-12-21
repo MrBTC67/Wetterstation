@@ -602,6 +602,27 @@
             .card.temp > .card-icon { grid-column: 1; grid-row: 1; }
             .card.temp > h3 { grid-column: 2; grid-row: 1; }
         }
+
+        /* Berechnete Werte: Wolkenbasis, Regen-Auswertung, Abkühlung nach Sonnenuntergang */
+        .calc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; margin-top: 6px; }
+        .calc-box { background: var(--bg-surface-2); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+        .calc-title { font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; }
+        .calc-title-nights { margin: 16px 0 6px; }
+        .calc-val { font-size: var(--fs-value); font-weight: 700; color: #a5b4fc; line-height: 1.2; }
+        .calc-table th { width: 40%; }
+        .calc-table td { white-space: normal; }
+        .calc-scroll { overflow-x: auto; }
+        .calc-nights { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .calc-nights th { text-align: left; font-weight: 500; color: var(--text-muted); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+        .calc-nights td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--border-color); font-weight: 600; color: var(--text-main); white-space: nowrap; }
+        .calc-nights tr:last-child td { border-bottom: none; }
+        .calc-nights .calc-leer { color: var(--text-muted); font-weight: 400; }
+        @media (max-width: 599px) {
+            .calc-grid { grid-template-columns: minmax(0, 1fr); }
+            .calc-nights { font-size: 12px; }
+            .calc-nights th, .calc-nights td { padding-right: 6px; }
+            .calc-hum { display: none; }
+        }
     </style>
 </head>
 <body>
@@ -722,6 +743,32 @@
         <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #5eead4;"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5L12 2 8.1 9.5C6.1 11.1 5 13 5 15a7 7 0 0 0 7 7Z"/></svg>Feuchte <span class="sensor">SHT31</span></h2><select id="humidityPeriod" aria-label="Zeitraum Feuchte" onchange="fetchData()"></select></div>
         <div class="chart-box"><canvas id="humidityChart"></canvas></div>
         <div class="temp-scale" aria-hidden="true"><span>0 %</span><div class="temp-scale-bar hum"></div><span>100 %</span></div>
+    </div>
+
+    <div class="panel" id="auswertung-panel">
+        <div class="section-header"><h2><svg class="section-icon" viewBox="0 0 24 24" style="color: #a5b4fc;"><path d="M4 19h16M5 15l4-5 3 3 5-7 3 4"/></svg>Berechnete Werte <span class="sensor">aus Temperatur, Feuchte, Regen und Helligkeit</span></h2></div>
+        <div class="calc-grid">
+            <div class="calc-box">
+                <div class="calc-title">Wolkenbasis (geschätzt)</div>
+                <div class="calc-val" id="calc-cloud">--</div>
+                <div class="period-note" id="calc-cloud-note"></div>
+                <div class="period-note" id="calc-cloud-min"></div>
+                <div class="period-note">Faustformel für Quellwolken; nachts und bei Inversion nur grob.</div>
+            </div>
+            <div class="calc-box">
+                <div class="calc-title">Regen: Trockenphasen und Intensität</div>
+                <table class="rain-table calc-table"><tbody>
+                    <tr><th scope="row">Trocken seit</th><td id="calc-dry-now">--</td></tr>
+                    <tr><th scope="row">Längste Trockenphase (30 Tage)</th><td id="calc-dry-max">--</td></tr>
+                    <tr><th scope="row">Regentage (30 Tage)</th><td id="calc-rain-days">--</td></tr>
+                    <tr><th scope="row">Letztes Regenereignis</th><td id="calc-event">--</td></tr>
+                    <tr><th scope="row">Intensität dabei</th><td id="calc-event-rate">--</td></tr>
+                </tbody></table>
+            </div>
+        </div>
+        <div class="calc-title calc-title-nights">Abkühlung nach Sonnenuntergang (Hinweis auf klaren Himmel)</div>
+        <div class="calc-scroll"><table class="calc-nights"><thead><tr><th>Nacht</th><th>Abkühlung</th><th class="calc-hum">Feuchte</th><th>Helligkeit</th><th>Einschätzung</th></tr></thead><tbody id="calc-nights"></tbody></table></div>
+        <p class="period-note">Abkühlung = Temperaturänderung 1 bis 5 Std nach Sonnenuntergang. Faustregel, nicht kalibriert: ab 0,8 °C/h eher klar, 0,3 bis 0,8 °C/h teils bewölkt, darunter bedeckt oder Nebel. Wind und Wetterwechsel verfälschen den Wert. Helligkeit = Median der Nachtstufe (bis 200 sehr dunkel, ab 400 knapp für Sterne).</p>
     </div>
 
     <div class="panel" id="heatmap-panel">
@@ -1572,6 +1619,8 @@ async function fetchData() {
         renderSparklines();
         linkCursors();
         await loadExtras(now, sensorSources);
+        try { renderAuswertung(now, entriesT_all, entriesH_all, [...rainMonthData].reverse().flatMap(parseRainEntries), sparkSource?.light); }
+        catch (e) { console.warn('Berechnete Werte', e); }
         const nowText = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
         if (warnings.size) setDataStatus('error', `Nicht verfügbar: ${[...warnings].join(', ')}`);
         else setDataStatus('ok', `Stand ${nowText} Uhr${isNarrowScreen() ? '' : ' · aktualisiert jede Minute'}`);
@@ -3128,6 +3177,198 @@ function setupToTop() {
     window.addEventListener('resize', update);
     button.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
     update();
+}
+
+// ===== Berechnete Werte: Wolkenbasis, Regen (Trockenphasen, Intensität), Abkühlung nach Sonnenuntergang =====
+// Wolkenbasis nach der Faustformel 125 m je Grad Abstand Temperatur–Taupunkt (Höhe über Grund, gilt für Quellwolken).
+const WOLKE_M_JE_GRAD = 125;
+// Abkühlung im Fenster 1 bis 5 Std nach Sonnenuntergang. Faustregel, nicht kalibriert (°C/h).
+const ABKUEHL_START_H = 1, ABKUEHL_DAUER_H = 4;
+const ABKUEHL_KLAR = 0.8, ABKUEHL_TEILS = 0.3;
+const REGEN_PAUSE_MS = 60 * 60000; // längere Pause ohne Wippenschlag trennt zwei Regenereignisse
+const REGEN_FENSTER_MS = 10 * 60000; // Spitzenintensität: Menge in 10 Minuten x 6
+const REGEN_JE_SCHLAG = 0.26; // l/m² pro Wippenschlag
+const NACHT_LICHT_SKALA = [[200, '#34d399', 'sehr dunkel'], [400, '#facc15', 'noch dunkel'], [1000, '#fb923c', 'hell'], [Infinity, '#f87171', 'sehr hell']];
+const zahl1 = v => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const zahl2 = v => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function regenKlasse(rate) { // Stufen nach DWD (mm/h)
+    if (rate < 2.5) return ['leicht', '#34d399'];
+    if (rate < 10) return ['mäßig', '#facc15'];
+    if (rate < 50) return ['stark', '#fb923c'];
+    return ['sehr stark', '#dc2626'];
+}
+
+function dauerText(ms) {
+    const minuten = Math.max(1, Math.round(ms / 60000));
+    const stunden = Math.floor(minuten / 60);
+    const tage = Math.floor(stunden / 24);
+    if (tage >= 1) return `${tage} ${tage === 1 ? 'Tag' : 'Tage'} ${stunden % 24} Std`;
+    if (stunden >= 1) return `${stunden} Std ${minuten % 60} min`;
+    return `${minuten} min`;
+}
+
+function setzeText(id, text, farbe) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = farbe || '';
+}
+
+function zeigeWolkenbasis(entriesT, entriesH, now) {
+    const abstand = t => {
+        const h = findNearestHumidity(t, entriesH, 15 * 60000);
+        const dew = h ? calculateDewPoint(t.value, h.value) : NaN;
+        return Number.isFinite(dew) ? Math.max(0, t.value - dew) : NaN;
+    };
+    const letzte = entriesT[entriesT.length - 1];
+    const spread = letzte ? abstand(letzte) : NaN;
+    if (!Number.isFinite(spread)) {
+        setzeText('calc-cloud', '--');
+        setzeText('calc-cloud-note', 'noch keine Werte');
+        setzeText('calc-cloud-min', '');
+        return;
+    }
+    const basis = spread * WOLKE_M_JE_GRAD;
+    setzeText('calc-cloud', spread < 1 ? 'am Boden' : `≈ ${Math.round(basis / 10) * 10} m`, spread < 1 ? '#f87171' : '');
+    setzeText('calc-cloud-note', `${spread < 1 ? 'Nebel oder Hochnebel möglich · ' : 'über Grund · '}Abstand Temperatur–Taupunkt ${zahl1(spread)} °C × ${WOLKE_M_JE_GRAD} m`);
+    // Niedrigster Wert der letzten 24 Stunden.
+    let tief = null;
+    for (const t of entriesT) {
+        if (t.date < now - SOLAR_DAY_MS) continue;
+        const s = abstand(t);
+        if (Number.isFinite(s) && (!tief || s < tief.s)) tief = { s, date: t.date };
+    }
+    setzeText('calc-cloud-min', tief
+        ? `24 Std: am tiefsten ${tief.s < 1 ? 'am Boden' : `≈ ${Math.round(tief.s * WOLKE_M_JE_GRAD / 10) * 10} m`} (${formatDateTimeShort(tief.date)})`
+        : '');
+}
+
+function zeigeRegenAuswertung(entriesR, now) {
+    const series = buildMonthSeries(entriesR);
+    const schlaege = [];
+    for (let i = 1; i < series.length; i++) {
+        const menge = series[i].value - series[i - 1].value;
+        // Nur ganze Wippenschläge zählen: Monatswechsel mit übernommenem Zählerstand (z. B. +1,0) sind keine Regen.
+        const anzahl = menge / REGEN_JE_SCHLAG;
+        if (menge > 0.001 && Math.abs(anzahl - Math.round(anzahl)) < 0.05) schlaege.push({ date: series[i].date, menge });
+    }
+    const datenStart = series[0]?.date;
+    if (!datenStart) {
+        ['calc-dry-now', 'calc-dry-max', 'calc-rain-days', 'calc-event', 'calc-event-rate'].forEach(id => setzeText(id, '--'));
+        return;
+    }
+    const letzter = schlaege[schlaege.length - 1];
+    setzeText('calc-dry-now', letzter
+        ? `${dauerText(now - letzter.date)} (seit ${formatDateTimeShort(letzter.date)})`
+        : `mehr als ${dauerText(now - datenStart)} (ganzer Messzeitraum)`);
+
+    // Längste Pause zwischen zwei Wippenschlägen in den letzten 30 Tagen (frühestens ab Messbeginn).
+    const von = new Date(Math.max(now - 30 * SOLAR_DAY_MS, datenStart));
+    const marken = [von, ...schlaege.filter(s => s.date > von).map(s => s.date), now];
+    let laengste = { ms: 0, start: von, ende: von };
+    for (let i = 1; i < marken.length; i++) {
+        const ms = marken[i] - marken[i - 1];
+        if (ms > laengste.ms) laengste = { ms, start: marken[i - 1], ende: marken[i] };
+    }
+    const bisJetzt = laengste.ende === now ? 'bis jetzt' : formatDateTimeShort(laengste.ende);
+    setzeText('calc-dry-max', `${dauerText(laengste.ms)} (${formatDateTimeShort(laengste.start)} bis ${bisJetzt})`);
+
+    const tage = new Set(schlaege.filter(s => s.date > von).map(s => s.date.toDateString()));
+    const tageImZeitraum = Math.round((now - von) / SOLAR_DAY_MS);
+    setzeText('calc-rain-days', `${tage.size} von ${tageImZeitraum} Tagen`);
+
+    if (!letzter) {
+        setzeText('calc-event', 'kein Regen im Messzeitraum');
+        setzeText('calc-event-rate', '--');
+        return;
+    }
+    // Letztes Ereignis: rückwärts sammeln, bis eine Pause länger als REGEN_PAUSE_MS kommt.
+    let k = schlaege.length - 1;
+    while (k > 0 && schlaege[k].date - schlaege[k - 1].date <= REGEN_PAUSE_MS) k--;
+    const ereignis = schlaege.slice(k);
+    const start = ereignis[0].date, ende = ereignis[ereignis.length - 1].date;
+    const menge = ereignis.reduce((sum, s) => sum + s.menge, 0);
+    const dauerMs = Math.max(REGEN_FENSTER_MS, ende - start);
+    const mittel = menge / (dauerMs / 3600000);
+    let spitze = 0;
+    for (const s of ereignis) {
+        const imFenster = ereignis.filter(x => x.date > s.date - REGEN_FENSTER_MS && x.date <= s.date).reduce((sum, x) => sum + x.menge, 0);
+        spitze = Math.max(spitze, imFenster * 3600000 / REGEN_FENSTER_MS);
+    }
+    const schlagZahl = Math.round(menge / REGEN_JE_SCHLAG);
+    if (schlagZahl <= 1) {
+        setzeText('calc-event', `${formatDateTimeShort(start)} · nur 1 Wippenschlag (${zahl2(menge)} l/m²)`);
+        setzeText('calc-event-rate', 'zu wenig für eine Intensität');
+        return;
+    }
+    const gleicherTag = start.toDateString() === ende.toDateString();
+    const endeText = gleicherTag ? ende.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : formatDateTimeShort(ende);
+    setzeText('calc-event', `${formatDateTimeShort(start)} bis ${endeText} · ${zahl2(menge)} l/m² · ${dauerText(dauerMs)}`);
+    const [klasse, farbe] = regenKlasse(spitze);
+    setzeText('calc-event-rate', `Ø ${zahl1(mittel)} mm/h · Spitze ${zahl1(spitze)} mm/h (${klasse})`, farbe);
+}
+
+// Steigung der Temperatur in °C pro Stunde (lineare Regression).
+function steigungProStunde(punkte) {
+    const n = punkte.length;
+    const t0 = punkte[0].date.getTime();
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (const p of punkte) {
+        const x = (p.date.getTime() - t0) / 3600000;
+        sx += x; sy += p.value; sxx += x * x; sxy += x * p.value;
+    }
+    const nenner = n * sxx - sx * sx;
+    return nenner > 0 ? (n * sxy - sx * sy) / nenner : NaN;
+}
+
+function zeigeNaechte(entriesT, entriesH, licht, now) {
+    const tbody = document.getElementById('calc-nights');
+    if (!tbody) return;
+    const zeilen = [];
+    const heute = new Date(now);
+    for (let k = 0; k <= 8 && zeilen.length < 7; k++) {
+        const tag = new Date(heute.getFullYear(), heute.getMonth(), heute.getDate() - k);
+        const utc = Date.UTC(tag.getFullYear(), tag.getMonth(), tag.getDate());
+        const untergang = solarPhasesForDay(utc)[2].end;
+        const aufgang = solarPhasesForDay(utc + SOLAR_DAY_MS)[2].start;
+        const von = untergang + ABKUEHL_START_H * 3600000, bis = von + ABKUEHL_DAUER_H * 3600000;
+        if (bis > now) continue; // Fenster noch nicht vorbei
+        const punkte = entriesT.filter(e => e.date >= von && e.date <= bis);
+        const naechster = new Date(tag.getFullYear(), tag.getMonth(), tag.getDate() + 1);
+        const name = `${String(tag.getDate()).padStart(2, '0')}./${String(naechster.getDate()).padStart(2, '0')}.${String(naechster.getMonth() + 1).padStart(2, '0')}.`;
+        if (punkte.length < 10 || punkte[punkte.length - 1].date - punkte[0].date < 3 * 3600000) {
+            zeilen.push(`<tr><td>${name}</td><td colspan="4" class="calc-leer">zu wenige Messwerte</td></tr>`);
+            continue;
+        }
+        const abkuehlung = -steigungProStunde(punkte);
+        const feuchte = entriesH.filter(e => e.date >= von && e.date <= bis);
+        const feuchteMittel = feuchte.length ? feuchte.reduce((s, e) => s + e.value, 0) / feuchte.length : NaN;
+        // Helligkeit: Median der Nachtstufe von 1,5 Std nach Sonnenuntergang bis 1,5 Std vor Sonnenaufgang.
+        const nacht = (licht || []).filter(e => e.stage === 'nacht' && e.date >= untergang + 5400000 && e.date <= Math.min(now, aufgang - 5400000))
+            .map(e => e.value).sort((a, b) => a - b);
+        const median = nacht.length ? nacht[Math.floor(nacht.length / 2)] : NaN;
+        const [, lichtFarbe, lichtText] = Number.isFinite(median) ? NACHT_LICHT_SKALA.find(([grenze]) => median <= grenze) : [0, '', ''];
+        let urteil, farbe;
+        if (abkuehlung >= ABKUEHL_KLAR) { urteil = 'eher klar'; farbe = '#34d399'; }
+        else if (abkuehlung >= ABKUEHL_TEILS) { urteil = 'teils bewölkt'; farbe = '#facc15'; }
+        else if (abkuehlung >= -0.1) { urteil = feuchteMittel >= 95 ? 'bedeckt oder Nebel' : 'bedeckt'; farbe = '#94a3b8'; }
+        else { urteil = 'wärmer (Wetterwechsel?)'; farbe = '#fb923c'; }
+        const gerundet = Math.round(abkuehlung * 10) / 10;
+        const vorzeichen = gerundet > 0 ? '−' : gerundet < 0 ? '+' : '±';
+        zeilen.push(`<tr><td>${name}</td>`
+            + `<td>${vorzeichen}${zahl1(Math.abs(abkuehlung))} °C/h</td>`
+            + `<td class="calc-hum">${Number.isFinite(feuchteMittel) ? Math.round(feuchteMittel) + ' %' : '--'}</td>`
+            + `<td style="color: ${lichtFarbe}" title="${lichtText}">${Number.isFinite(median) ? formatRaw(median) : '--'}</td>`
+            + `<td style="color: ${farbe}">${urteil}</td></tr>`);
+    }
+    tbody.innerHTML = zeilen.join('') || '<tr><td colspan="5" class="calc-leer">noch keine vollständige Nacht</td></tr>';
+}
+
+function renderAuswertung(now, entriesT, entriesH, entriesR, licht) {
+    try { zeigeWolkenbasis(entriesT, entriesH, now); } catch (e) { console.warn('Wolkenbasis', e); }
+    try { zeigeRegenAuswertung(entriesR, now); } catch (e) { console.warn('Regenauswertung', e); }
+    try { zeigeNaechte(entriesT, entriesH, licht, now); } catch (e) { console.warn('Abkühlung', e); }
 }
 
 setupToTop(); populatePeriodSelects(); linkCardsToCharts(); fetchData(); setInterval(fetchData, 60000);
