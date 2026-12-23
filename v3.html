@@ -1468,7 +1468,9 @@ function buildMonthSeries(entriesR) {
         // Rücksprung im selben Monat = Neustart der Station, auch dann steht der Startwert im Zähler.
         const neustart = delta < 0 && (entry.tag !== 0 || entry.jahr !== 0);
 
-        if (entry.date >= START_RAIN_AB && (neuerMonat || neustart)) {
+        if (neuerMonat && currMonat === prevMonat) {
+            // Kurz nach Mitternacht kann noch der alte Stand kommen: kein neuer Regen.
+        } else if (entry.date >= START_RAIN_AB && (neuerMonat || neustart)) {
             // Monatswechsel auch ohne Rücksprung (Vormonat endete niedrig): Regen ist nur, was über dem Startwert liegt.
             cumulative += Math.max(0, currMonat - START_RAIN_L_M2);
         } else if (delta >= 0) {
