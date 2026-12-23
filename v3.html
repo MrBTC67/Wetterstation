@@ -4,6 +4,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Wetterstation Kirchheide - Slate Mode</title>
+    <script>
+    // Jeder Aufruf beginnt ganz oben: Der Browser soll nicht an die zuletzt gesehene Stelle zurückspringen.
+    {
+        history.scrollRestoration = 'manual';
+        const nachOben = () => window.scrollTo(0, 0);
+        // Auch wenn der Browser noch eine früher gemerkte Stelle ansteuert, solange niemand die Seite angefasst hat.
+        let angefasst = false;
+        for (const art of ['pointerdown', 'touchstart', 'wheel', 'keydown'])
+            window.addEventListener(art, () => { angefasst = true; }, { once: true, passive: true });
+        window.addEventListener('pageshow', event => {
+            if (event.persisted || !angefasst) nachOben();
+        });
+        // Am Handy bleibt die Seite nach dem Schließen oft im Speicher und lädt nicht neu: beim Zurückkehren auch nach oben.
+        // Am PC nicht, dort soll ein kurzer Wechsel des Browser-Tabs die Stelle behalten.
+        const handy = window.matchMedia('(hover: none) and (pointer: coarse)');
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && handy.matches) nachOben();
+        });
+    }
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
     <style>
         :root {
