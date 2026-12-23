@@ -1446,6 +1446,10 @@ function ohneTestschlaege(entry) {
     return { date: d, tag: d.getDate() === 1 ? abzug(entry.tag) : entry.tag, monat: abzug(entry.monat), jahr: abzug(entry.jahr) };
 }
 
+// Die neue Station (ab 01.12.2026) beginnt den Monatszähler bei 1,0 (wie in der Firmware). Dieser Startwert ist kein Regen.
+const START_RAIN_L_M2 = 1.0;
+const START_RAIN_AB = new Date(2026, 11, 1);
+
 function buildMonthSeries(entriesR) {
     if (!entriesR || entriesR.length === 0) return [];
 
@@ -1459,8 +1463,15 @@ function buildMonthSeries(entriesR) {
         const entry = entriesR[i];
         const currMonat = Number(entry.monat) || 0;
         const delta = currMonat - prevMonat;
+        const prevDate = entriesR[i - 1].date;
+        const neuerMonat = entry.date.getMonth() !== prevDate.getMonth() || entry.date.getFullYear() !== prevDate.getFullYear();
+        // Rücksprung im selben Monat = Neustart der Station, auch dann steht der Startwert im Zähler.
+        const neustart = delta < 0 && (entry.tag !== 0 || entry.jahr !== 0);
 
-        if (delta >= 0) {
+        if (entry.date >= START_RAIN_AB && (neuerMonat || neustart)) {
+            // Monatswechsel auch ohne Rücksprung (Vormonat endete niedrig): Regen ist nur, was über dem Startwert liegt.
+            cumulative += Math.max(0, currMonat - START_RAIN_L_M2);
+        } else if (delta >= 0) {
             cumulative += delta;
         } else if (entry.tag !== 0 || entry.jahr !== 0) {
             // Zähler wurde zurückgesetzt (z. B. Neustart): neuer Stand zählt wieder ab 0.
@@ -1618,7 +1629,9 @@ async function fetchData() {
             const amount = getCorrectedMonthAmount(entries);
             return sum + (amount === null ? 0 : amount);
         }, 0);
-        const weekRainFromMonths = getWeekRainAmount(yearMonthData.flatMap(md => parseRainEntries(md)), now);
+        // Im Januar kann die Woche im Dezember beginnen: Vormonat voranstellen.
+        const weekMonthData = now.getMonth() === 0 ? [rainMonthData[1], ...yearMonthData] : yearMonthData;
+        const weekRainFromMonths = getWeekRainAmount(weekMonthData.flatMap(md => parseRainEntries(md)), now);
 
         updateUI(entriesT, entriesH, entriesHChart, entriesP, entriesPChart, entriesR_current, entriesR_selected, rainPeriod.start, rainPeriod.end, tempPeriod.chartHours, humidityPeriod.chartHours, rainPeriod.chartHours, pressurePeriod.chartHours, archiveYear ? 'year' : rainPeriodValue, prevMonthStats, yearRainFromMonths, entriesP_all, weekRainFromMonths);
         sparkSource = { temp: entriesT_all, hum: entriesH_all, pres: entriesP_all, rain: rainHeatEntries(rainMonthData) };
